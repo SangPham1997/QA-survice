@@ -10,6 +10,7 @@ import {
   Upload,
   RotateCcw,
   AlertTriangle,
+  Sparkles,
   X,
 } from 'lucide-vue-next';
 import { useWarRoom } from '../composables/useWarRoom';
@@ -48,6 +49,7 @@ const navItems: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard }
   { id: 'log', label: 'Nhật ký giá trị', icon: FileCheck2 },
   { id: 'skills', label: 'Kỹ năng', icon: Cpu },
   { id: 'exit', label: 'Đường lui', icon: ShieldCheck },
+  { id: 'advisor', label: 'Cố vấn AI', icon: Sparkles },
 ];
 
 function metricFor(id: TabId): string {

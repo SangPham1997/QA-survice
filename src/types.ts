@@ -6,7 +6,14 @@ export type SortMode = 'manual' | 'impact' | 'week' | 'open';
 export type StatusFilter = 'all' | 'open' | 'done';
 export type PriorityFilter = 'all' | '1' | '2' | '3' | '4';
 export type ProofSortMode = 'new' | 'old' | 'hours';
-export type TabId = 'overview' | 'plan' | 'log' | 'skills' | 'exit';
+export type TabId = 'overview' | 'plan' | 'log' | 'skills' | 'exit' | 'advisor';
+
+export interface AdvisorMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+}
 
 export interface TaskItem {
   id: string;

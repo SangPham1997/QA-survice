@@ -9,6 +9,7 @@ import ActionPlanView from './views/ActionPlanView.vue';
 import ProofLogView from './views/ProofLogView.vue';
 import SkillsView from './views/SkillsView.vue';
 import ExitPlanView from './views/ExitPlanView.vue';
+import AdvisorView from './views/AdvisorView.vue';
 import { useWarRoom } from './composables/useWarRoom';
 import type { TabId } from './types';
 
@@ -39,6 +40,11 @@ const pageMeta: Record<TabId, { title: string; subtitle: string; showAddTask: bo
   exit: {
     title: 'Đường lui chủ động',
     subtitle: 'Quỹ dự phòng, CV theo kết quả và mạng lưới 30 phút mỗi tuần',
+    showAddTask: false,
+  },
+  advisor: {
+    title: 'Cố vấn AI',
+    subtitle: 'Trao đổi chiến lược QA/QE bám sát tiến độ thực tế của bạn',
     showAddTask: false,
   },
 };
@@ -91,7 +97,8 @@ const currentMeta = computed(() => pageMeta[activeTab.value]);
           <ActionPlanView v-else-if="activeTab === 'plan'" key="plan" />
           <ProofLogView v-else-if="activeTab === 'log'" key="log" />
           <SkillsView v-else-if="activeTab === 'skills'" key="skills" />
-          <ExitPlanView v-else key="exit" />
+          <ExitPlanView v-else-if="activeTab === 'exit'" key="exit" />
+          <AdvisorView v-else key="advisor" />
         </Transition>
       </main>
     </div>
