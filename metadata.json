@@ -1,0 +1,6 @@
+{
+  "name": "QA War Room",
+  "description": "Không gian tác chiến 90 ngày giúp Junior QA chuyển mình thành Quality Engineer: theo dõi chỉ số rủi ro, kế hoạch P1–P4, nhật ký giá trị, kỹ năng trọng tâm và phương án B.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
