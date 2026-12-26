@@ -1,6 +1,15 @@
 import { computed, reactive, ref, watch } from 'vue';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, authFetch, logOut, signInWithGoogle } from '../lib/firebase';
+import type { User } from '@supabase/supabase-js';
+import {
+  isSupabaseConfigured,
+  logOut,
+  signInWithGoogle,
+  supabase,
+} from '../lib/supabase';
+import {
+  loadSupabaseWorkspace,
+  saveSupabaseWorkspace,
+} from '../lib/supabase-workspace';
 import {
   STORAGE_KEY,
   bandForExecution,
@@ -71,6 +80,28 @@ function safeHttpsUrl(url: string | null | undefined): string {
   }
 }
 
+function toAuthProfile(user: User): AuthProfile {
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const name =
+    typeof meta['full_name'] === 'string'
+      ? meta['full_name']
+      : typeof meta['name'] === 'string'
+        ? meta['name']
+        : '';
+  const avatar =
+    typeof meta['avatar_url'] === 'string'
+      ? meta['avatar_url']
+      : typeof meta['picture'] === 'string'
+        ? meta['picture']
+        : '';
+  return {
+    uid: user.id,
+    email: user.email ?? '',
+    displayName: name,
+    photoURL: safeHttpsUrl(avatar),
+  };
+}
+
 const state = reactive<PriorityRoomState>(loadInitialState());
 const activeTab = ref<TabId>('overview');
 const drawer = ref<DrawerState>({ open: false });
@@ -92,6 +123,7 @@ let isHydratingCloud = false;
 let hasCloudLoaded = false;
 let cloudSaveTimer: number | null = null;
 let authListenerBound = false;
+let lastLoadedUid: string | null = null;
 
 function persistLocalOnly() {
   if (storageAvailable) {
@@ -109,26 +141,20 @@ function persistLocalOnly() {
 }
 
 async function pushCloudState(): Promise<boolean> {
-  if (!currentUser.value || isHydratingCloud) return false;
+  if (!currentUser.value || isHydratingCloud || !supabase) return false;
   syncBusy.value = true;
   syncError.value = '';
   saveStamp.value = 'Đang đồng bộ…';
   try {
-    const res = await authFetch('/api/state', {
-      method: 'PUT',
-      body: JSON.stringify({ state }),
-    });
-    const payload = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) {
-      throw new Error(payload.error || 'Chưa lưu được thay đổi. Vui lòng thử lại.');
-    }
+    await saveSupabaseWorkspace(currentUser.value.uid, state);
     saveStamp.value = `Đã đồng bộ · ${new Date().toLocaleTimeString('vi-VN')}`;
     return true;
   } catch (error: unknown) {
+    console.error('Supabase save failed:', error);
     const message =
-      error instanceof Error
-        ? error.message
-        : 'Chưa lưu được thay đổi. Vui lòng thử lại.';
+      error instanceof Error && error.message
+        ? 'Chưa lưu được thay đổi lên Supabase. Vui lòng thử lại.'
+        : 'Chưa đồng bộ được dữ liệu.';
     syncError.value = message;
     saveStamp.value = 'Chưa đồng bộ được';
     return false;
@@ -152,25 +178,16 @@ function persistNow() {
   scheduleCloudSave();
 }
 
-async function loadCloudWorkspace() {
-  if (!currentUser.value) return;
+async function loadCloudWorkspace(userId: string) {
+  if (!supabase) return;
   syncBusy.value = true;
   syncError.value = '';
   saveStamp.value = 'Đang tải dữ liệu…';
   try {
-    const res = await authFetch('/api/state', { method: 'GET' });
-    const data = (await res.json().catch(() => ({}))) as {
-      exists?: boolean;
-      state?: unknown;
-      error?: string;
-    };
-    if (!res.ok) {
-      throw new Error(data.error || 'Không thể tải dữ liệu đã lưu.');
-    }
-
-    if (data.exists && data.state) {
+    const cloudState = await loadSupabaseWorkspace(userId);
+    if (cloudState) {
       isHydratingCloud = true;
-      Object.assign(state, normalizeState(data.state));
+      Object.assign(state, normalizeState(cloudState));
       persistLocalOnly();
       hasCloudLoaded = true;
       window.setTimeout(() => {
@@ -181,13 +198,14 @@ async function loadCloudWorkspace() {
       hasCloudLoaded = true;
       const ok = await pushCloudState();
       if (ok) {
-        pushToast('Đã lưu dữ liệu hiện tại vào tài khoản Google của bạn.', 'ok');
+        pushToast('Đã lưu dữ liệu hiện tại vào tài khoản Supabase của bạn.', 'ok');
       }
     }
   } catch (error: unknown) {
+    console.error('Supabase load failed:', error);
     hasCloudLoaded = false;
     const message =
-      error instanceof Error ? error.message : 'Không thể tải dữ liệu đã lưu.';
+      'Không thể tải dữ liệu từ Supabase. Hãy kiểm tra đã chạy supabase/schema.sql chưa.';
     syncError.value = message;
     saveStamp.value = 'Chưa đồng bộ được';
     pushToast(message, 'err');
@@ -199,7 +217,7 @@ async function loadCloudWorkspace() {
 async function retryCloudSync() {
   if (!currentUser.value) return;
   if (!hasCloudLoaded) {
-    await loadCloudWorkspace();
+    await loadCloudWorkspace(currentUser.value.uid);
   } else {
     const ok = await pushCloudState();
     if (ok) pushToast('Đã đồng bộ dữ liệu thành công.', 'ok');
@@ -208,18 +226,25 @@ async function retryCloudSync() {
 
 async function handleGoogleSignIn() {
   if (authBusy.value) return;
+  if (!isSupabaseConfigured) {
+    pushToast(
+      'Chưa cấu hình VITE_SUPABASE_URL và VITE_SUPABASE_ANON_KEY trong biến môi trường.',
+      'warn',
+    );
+    return;
+  }
   authBusy.value = true;
   syncError.value = '';
   try {
     await signInWithGoogle();
   } catch (error: unknown) {
-    const code =
-      error && typeof error === 'object' && 'code' in error
-        ? String((error as { code?: unknown }).code)
-        : '';
-    if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-      pushToast('Không thể đăng nhập Google lúc này. Vui lòng thử lại.', 'err');
-    }
+    const msg = error instanceof Error ? error.message : '';
+    pushToast(
+      msg
+        ? `Không thể đăng nhập Google: ${msg}`
+        : 'Không thể đăng nhập Google lúc này. Vui lòng thử lại.',
+      'err',
+    );
   } finally {
     authBusy.value = false;
   }
@@ -242,32 +267,43 @@ async function handleSignOut() {
   }
 }
 
+function applySessionUser(user: User | null) {
+  authReady.value = true;
+  if (cloudSaveTimer !== null) {
+    window.clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+  }
+  if (user) {
+    const isSameUser = lastLoadedUid === user.id && hasCloudLoaded;
+    lastLoadedUid = user.id;
+    currentUser.value = toAuthProfile(user);
+    if (!isSameUser) {
+      void loadCloudWorkspace(user.id);
+    }
+  } else {
+    lastLoadedUid = null;
+    currentUser.value = null;
+    hasCloudLoaded = false;
+    syncError.value = '';
+    syncBusy.value = false;
+    saveStamp.value = storageAvailable
+      ? `Đã lưu trên máy · ${new Date().toLocaleTimeString('vi-VN')}`
+      : 'Lưu tạm trong phiên';
+  }
+}
+
 function bindAuthListener() {
   if (authListenerBound) return;
   authListenerBound = true;
-  onAuthStateChanged(auth, (user: User | null) => {
+  if (!supabase) {
     authReady.value = true;
-    if (cloudSaveTimer !== null) {
-      window.clearTimeout(cloudSaveTimer);
-      cloudSaveTimer = null;
-    }
-    if (user) {
-      currentUser.value = {
-        uid: user.uid,
-        email: user.email ?? '',
-        displayName: user.displayName ?? '',
-        photoURL: safeHttpsUrl(user.photoURL),
-      };
-      void loadCloudWorkspace();
-    } else {
-      currentUser.value = null;
-      hasCloudLoaded = false;
-      syncError.value = '';
-      syncBusy.value = false;
-      saveStamp.value = storageAvailable
-        ? `Đã lưu trên máy · ${new Date().toLocaleTimeString('vi-VN')}`
-        : 'Lưu tạm trong phiên';
-    }
+    return;
+  }
+  void supabase.auth.getSession().then(({ data }) => {
+    applySessionUser(data.session?.user ?? null);
+  });
+  supabase.auth.onAuthStateChange((_event, session) => {
+    applySessionUser(session?.user ?? null);
   });
 }
 

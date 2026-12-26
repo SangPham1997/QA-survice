@@ -1,14 +1,3 @@
-import { asc, desc, eq } from 'drizzle-orm';
-import { db } from './index.ts';
-import {
-  goalMilestones,
-  goals,
-  tasks,
-  users,
-  weeklyReviews,
-  workLogs,
-  workspaces,
-} from './schema.ts';
 import type {
   CategoryFilter,
   GoalItem,
@@ -27,14 +16,14 @@ import type {
   ViewPreferences,
 } from '../types.ts';
 
-const VALID_CATEGORIES = new Set<TaskCategory>([
+export const VALID_CATEGORIES = new Set<TaskCategory>([
   'chiến lược',
   'dự án',
   'vận hành',
   'cá nhân',
 ]);
-const VALID_STATUSES = new Set<TaskStatus>(['todo', 'doing', 'done']);
-const VALID_LOG_TYPES = new Set<LogType>([
+export const VALID_STATUSES = new Set<TaskStatus>(['todo', 'doing', 'done']);
+export const VALID_LOG_TYPES = new Set<LogType>([
   'outcome',
   'decision',
   'unblock',
@@ -88,7 +77,7 @@ function cleanHexColor(val: unknown, fallback = '#2CE08D'): string {
   return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
 }
 
-function cleanCategory(val: unknown): TaskCategory {
+export function cleanCategory(val: unknown): TaskCategory {
   return VALID_CATEGORIES.has(val as TaskCategory)
     ? (val as TaskCategory)
     : 'dự án';
@@ -243,234 +232,4 @@ export function sanitizeWorkspaceState(raw: unknown): PriorityRoomState | null {
     goals: cleanGoals,
     weeklyReview: cleanReviews,
   };
-}
-
-export async function getOrCreateUser(
-  uid: string,
-  email: string,
-  displayName = '',
-) {
-  try {
-    const result = await db
-      .insert(users)
-      .values({ uid, email, displayName })
-      .onConflictDoUpdate({
-        target: users.uid,
-        set: { email, displayName, updatedAt: new Date() },
-      })
-      .returning();
-    return result[0];
-  } catch (error) {
-    console.error('Database user upsert failed:', error);
-    throw new Error('Không thể lưu thông tin tài khoản lúc này.', { cause: error });
-  }
-}
-
-export async function getWorkspaceForUser(userId: number): Promise<PriorityRoomState | null> {
-  try {
-    const [ws] = await db
-      .select()
-      .from(workspaces)
-      .where(eq(workspaces.userId, userId));
-    if (!ws) return null;
-
-    const [taskRows, logRows, goalRows, milestoneRows, reviewRows] =
-      await Promise.all([
-        db
-          .select()
-          .from(tasks)
-          .where(eq(tasks.userId, userId))
-          .orderBy(asc(tasks.position)),
-        db
-          .select()
-          .from(workLogs)
-          .where(eq(workLogs.userId, userId))
-          .orderBy(desc(workLogs.date), desc(workLogs.createdAt)),
-        db
-          .select()
-          .from(goals)
-          .where(eq(goals.userId, userId))
-          .orderBy(asc(goals.position)),
-        db
-          .select()
-          .from(goalMilestones)
-          .where(eq(goalMilestones.userId, userId))
-          .orderBy(asc(goalMilestones.position)),
-        db
-          .select()
-          .from(weeklyReviews)
-          .where(eq(weeklyReviews.userId, userId))
-          .orderBy(asc(weeklyReviews.position)),
-      ]);
-
-    const msByGoal = new Map<string, Array<{ id: string; text: string; done: boolean }>>();
-    for (const ms of milestoneRows) {
-      const list = msByGoal.get(ms.goalId) ?? [];
-      list.push({ id: ms.id, text: ms.text, done: ms.done });
-      msByGoal.set(ms.goalId, list);
-    }
-
-    return {
-      v: 1,
-      startDate: ws.startDate,
-      northStar: ws.northStar,
-      weeklyFocus: ws.weeklyFocus,
-      nextReview: ws.nextReview,
-      view: ws.viewJson,
-      tasks: taskRows.map((t) => ({
-        id: t.id,
-        p: Math.min(4, Math.max(1, t.p)) as Priority,
-        title: t.title,
-        note: t.note,
-        category: cleanCategory(t.category),
-        dueDate: t.dueDate,
-        impact: Math.min(5, Math.max(1, t.impact)) as ScoreLevel,
-        urgency: Math.min(5, Math.max(1, t.urgency)) as ScoreLevel,
-        status: VALID_STATUSES.has(t.status as TaskStatus)
-          ? (t.status as TaskStatus)
-          : 'todo',
-      })),
-      logs: logRows.map((l) => ({
-        id: l.id,
-        date: l.date,
-        type: VALID_LOG_TYPES.has(l.type as LogType)
-          ? (l.type as LogType)
-          : 'outcome',
-        title: l.title,
-        detail: l.detail,
-        impactNote: l.impactNote,
-        hours: Number(l.hours) || 0,
-      })),
-      goals: goalRows.map((g) => ({
-        id: g.id,
-        title: g.title,
-        category: cleanCategory(g.category),
-        targetDate: g.targetDate,
-        color: g.color,
-        milestones: msByGoal.get(g.id) ?? [],
-      })),
-      weeklyReview: reviewRows.map((r) => ({
-        id: r.id,
-        text: r.text,
-        done: r.done,
-      })),
-    };
-  } catch (error) {
-    console.error('Database workspace fetch failed:', error);
-    throw new Error('Không thể tải dữ liệu tài khoản lúc này.', { cause: error });
-  }
-}
-
-export async function saveWorkspaceForUser(
-  userId: number,
-  data: PriorityRoomState,
-): Promise<void> {
-  try {
-    await db.transaction(async (tx) => {
-      await tx
-        .insert(workspaces)
-        .values({
-          userId,
-          startDate: data.startDate,
-          northStar: data.northStar,
-          weeklyFocus: data.weeklyFocus,
-          nextReview: data.nextReview,
-          viewJson: data.view,
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: workspaces.userId,
-          set: {
-            startDate: data.startDate,
-            northStar: data.northStar,
-            weeklyFocus: data.weeklyFocus,
-            nextReview: data.nextReview,
-            viewJson: data.view,
-            updatedAt: new Date(),
-          },
-        });
-
-      await tx.delete(goalMilestones).where(eq(goalMilestones.userId, userId));
-      await tx.delete(goals).where(eq(goals.userId, userId));
-      await tx.delete(tasks).where(eq(tasks.userId, userId));
-      await tx.delete(workLogs).where(eq(workLogs.userId, userId));
-      await tx.delete(weeklyReviews).where(eq(weeklyReviews.userId, userId));
-
-      if (data.tasks.length) {
-        await tx.insert(tasks).values(
-          data.tasks.map((t, idx) => ({
-            userId,
-            id: t.id,
-            p: t.p,
-            title: t.title,
-            note: t.note,
-            category: t.category,
-            dueDate: t.dueDate,
-            impact: t.impact,
-            urgency: t.urgency,
-            status: t.status,
-            position: idx,
-          })),
-        );
-      }
-
-      if (data.logs.length) {
-        await tx.insert(workLogs).values(
-          data.logs.map((l) => ({
-            userId,
-            id: l.id,
-            date: l.date,
-            type: l.type,
-            title: l.title,
-            detail: l.detail,
-            impactNote: l.impactNote,
-            hours: l.hours,
-          })),
-        );
-      }
-
-      if (data.goals.length) {
-        await tx.insert(goals).values(
-          data.goals.map((g, idx) => ({
-            userId,
-            id: g.id,
-            title: g.title,
-            category: g.category,
-            targetDate: g.targetDate,
-            color: g.color,
-            position: idx,
-          })),
-        );
-
-        const msRows = data.goals.flatMap((g) =>
-          g.milestones.map((m, mIdx) => ({
-            userId,
-            id: m.id,
-            goalId: g.id,
-            text: m.text,
-            done: m.done,
-            position: mIdx,
-          })),
-        );
-        if (msRows.length) {
-          await tx.insert(goalMilestones).values(msRows);
-        }
-      }
-
-      if (data.weeklyReview.length) {
-        await tx.insert(weeklyReviews).values(
-          data.weeklyReview.map((r, idx) => ({
-            userId,
-            id: r.id,
-            text: r.text,
-            done: r.done,
-            position: idx,
-          })),
-        );
-      }
-    });
-  } catch (error) {
-    console.error('Database workspace save failed:', error);
-    throw new Error('Không thể lưu dữ liệu lên hệ thống lúc này.', { cause: error });
-  }
 }
