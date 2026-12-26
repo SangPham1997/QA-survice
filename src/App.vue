@@ -5,61 +5,65 @@ import SidebarNav from './components/SidebarNav.vue';
 import AppDrawer from './components/AppDrawer.vue';
 import ToastHost from './components/ToastHost.vue';
 import OverviewView from './views/OverviewView.vue';
-import ActionPlanView from './views/ActionPlanView.vue';
-import ProofLogView from './views/ProofLogView.vue';
-import SkillsView from './views/SkillsView.vue';
-import ExitPlanView from './views/ExitPlanView.vue';
+import PrioritiesView from './views/PrioritiesView.vue';
+import WorkLogView from './views/WorkLogView.vue';
+import GoalsView from './views/GoalsView.vue';
 import AdvisorView from './views/AdvisorView.vue';
-import { useWarRoom } from './composables/useWarRoom';
+import { usePriorityRoom } from './composables/usePriorityRoom';
 import type { TabId } from './types';
 
-const { activeTab, openTaskDrawer } = useWarRoom();
+const { activeTab, openTaskDrawer, openGoalDrawer } = usePriorityRoom();
 const mobileNavOpen = ref(false);
 
-const pageMeta: Record<TabId, { title: string; subtitle: string; showAddTask: boolean }> = {
+const pageMeta: Record<
+  TabId,
+  { title: string; subtitle: string; ctaLabel: string | null }
+> = {
   overview: {
     title: 'Tổng quan',
-    subtitle: 'Trạm chỉ huy 90 ngày · theo dõi tiến độ và rủi ro sa thải',
-    showAddTask: true,
+    subtitle: 'Nhịp chu kỳ 90 ngày · Top 3 việc điểm cao nhất và điểm thực thi',
+    ctaLabel: 'Thêm việc',
   },
-  plan: {
-    title: 'Kế hoạch hành động',
-    subtitle: '4 nhóm ưu tiên từ sống sót ngắn hạn đến định vị dài hạn',
-    showAddTask: true,
+  priorities: {
+    title: 'Ưu tiên',
+    subtitle: 'Xếp hạng P1–P4 theo điểm Tác động × Khẩn cấp (1–25)',
+    ctaLabel: 'Thêm việc',
   },
   log: {
-    title: 'Nhật ký giá trị',
-    subtitle: 'Ghi nhận rủi ro chặn sớm, bug lớn và giờ tiết kiệm mỗi tuần',
-    showAddTask: false,
+    title: 'Nhật ký',
+    subtitle: 'Ghi lại kết quả đạt được, quyết định quan trọng và nút thắt đã gỡ',
+    ctaLabel: null,
   },
-  skills: {
-    title: 'Kỹ năng trọng tâm',
-    subtitle: 'Nâng cấp đúng thứ thị trường tuyển dụng QA đang trả tiền',
-    showAddTask: false,
-  },
-  exit: {
-    title: 'Đường lui chủ động',
-    subtitle: 'Quỹ dự phòng, CV theo kết quả và mạng lưới 30 phút mỗi tuần',
-    showAddTask: false,
+  goals: {
+    title: 'Mục tiêu',
+    subtitle: 'Theo dõi mục tiêu chu kỳ và rà soát định kỳ hằng tuần',
+    ctaLabel: 'Thêm mục tiêu',
   },
   advisor: {
     title: 'Cố vấn AI',
-    subtitle: 'Trao đổi chiến lược QA/QE bám sát tiến độ thực tế của bạn',
-    showAddTask: false,
+    subtitle: 'Phân tích ưu tiên và đề xuất hành động bám sát bảng hiện tại',
+    ctaLabel: null,
   },
 };
 
 const currentMeta = computed(() => pageMeta[activeTab.value]);
+
+function handlePrimaryCta() {
+  if (activeTab.value === 'goals') {
+    openGoalDrawer(null);
+  } else {
+    openTaskDrawer(null, 1);
+  }
+}
 </script>
 
 <template>
-  <div class="flex min-h-screen bg-canvas text-ink">
+  <div class="flex min-h-[100dvh] overflow-x-clip bg-canvas text-ink">
     <SidebarNav :mobile-open="mobileNavOpen" @close="mobileNavOpen = false" />
 
     <div class="flex min-w-0 flex-1 flex-col">
-      <!-- Single-row contextual top header -->
-      <header class="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-line bg-canvas/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
-        <div class="flex min-w-0 items-center gap-3">
+      <header class="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas/90 px-3.5 backdrop-blur-md sm:h-16 sm:gap-4 sm:px-6 lg:px-8">
+        <div class="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <button
             type="button"
             class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-muted hover:text-ink lg:hidden"
@@ -70,7 +74,7 @@ const currentMeta = computed(() => pageMeta[activeTab.value]);
           </button>
 
           <div class="flex min-w-0 items-baseline gap-2.5">
-            <h1 class="truncate font-display text-lg font-semibold text-ink">
+            <h1 class="truncate font-display text-base font-semibold text-ink sm:text-lg">
               {{ currentMeta.title }}
             </h1>
             <span class="hidden truncate text-xs text-ink-faint md:inline">
@@ -80,24 +84,22 @@ const currentMeta = computed(() => pageMeta[activeTab.value]);
         </div>
 
         <button
-          v-if="currentMeta.showAddTask"
+          v-if="currentMeta.ctaLabel"
           type="button"
-          class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-accent px-3.5 py-2 text-xs font-semibold text-[#06121F] transition-colors hover:bg-emerald-soft"
-          @click="openTaskDrawer(null, 1)"
+          class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-accent px-3 py-2 text-xs font-semibold text-[#06121F] transition-colors hover:bg-emerald-soft sm:px-3.5"
+          @click="handlePrimaryCta"
         >
           <Plus class="h-3.5 w-3.5" />
-          <span>Thêm việc</span>
+          <span>{{ currentMeta.ctaLabel }}</span>
         </button>
       </header>
 
-      <!-- Active workspace view -->
-      <main class="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
+      <main class="mx-auto w-full min-w-0 max-w-[1380px] flex-1 px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
         <Transition name="fade" mode="out-in">
           <OverviewView v-if="activeTab === 'overview'" key="overview" />
-          <ActionPlanView v-else-if="activeTab === 'plan'" key="plan" />
-          <ProofLogView v-else-if="activeTab === 'log'" key="log" />
-          <SkillsView v-else-if="activeTab === 'skills'" key="skills" />
-          <ExitPlanView v-else-if="activeTab === 'exit'" key="exit" />
+          <PrioritiesView v-else-if="activeTab === 'priorities'" key="priorities" />
+          <WorkLogView v-else-if="activeTab === 'log'" key="log" />
+          <GoalsView v-else-if="activeTab === 'goals'" key="goals" />
           <AdvisorView v-else key="advisor" />
         </Transition>
       </main>

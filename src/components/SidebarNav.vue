@@ -2,19 +2,20 @@
 import { ref, onBeforeUnmount } from 'vue';
 import {
   LayoutDashboard,
-  ListChecks,
+  Layers,
   FileCheck2,
-  Cpu,
-  ShieldCheck,
+  Target,
+  Sparkles,
   Download,
   Upload,
   RotateCcw,
   AlertTriangle,
-  Sparkles,
+  LogIn,
+  LogOut,
+  RefreshCw,
   X,
 } from 'lucide-vue-next';
-import { useWarRoom } from '../composables/useWarRoom';
-import { formatOneDecimal } from '../constants';
+import { usePriorityRoom } from '../composables/usePriorityRoom';
 import type { TabId } from '../types';
 
 defineProps<{
@@ -29,15 +30,21 @@ const {
   activeTab,
   state,
   taskStats,
-  skillMilestonesDone,
-  fundMonths,
-  riskScore,
-  riskBand,
+  goalStats,
+  executionScore,
+  executionBand,
+  currentUser,
+  authBusy,
+  syncBusy,
+  syncError,
   saveStamp,
+  handleGoogleSignIn,
+  handleSignOut,
+  retryCloudSync,
   exportJsonBackup,
   importJsonBackup,
   resetToSeed,
-} = useWarRoom();
+} = usePriorityRoom();
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const resetArmed = ref(false);
@@ -45,18 +52,16 @@ let resetTimer: number | null = null;
 
 const navItems: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
-  { id: 'plan', label: 'Kế hoạch', icon: ListChecks },
-  { id: 'log', label: 'Nhật ký giá trị', icon: FileCheck2 },
-  { id: 'skills', label: 'Kỹ năng', icon: Cpu },
-  { id: 'exit', label: 'Đường lui', icon: ShieldCheck },
+  { id: 'priorities', label: 'Ưu tiên', icon: Layers },
+  { id: 'log', label: 'Nhật ký', icon: FileCheck2 },
+  { id: 'goals', label: 'Mục tiêu', icon: Target },
   { id: 'advisor', label: 'Cố vấn AI', icon: Sparkles },
 ];
 
 function metricFor(id: TabId): string {
-  if (id === 'plan') return `${taskStats.value.done}/${taskStats.value.total}`;
-  if (id === 'log') return `${state.proofs.length}`;
-  if (id === 'skills') return `${skillMilestonesDone.value}/15`;
-  if (id === 'exit') return `${formatOneDecimal(fundMonths.value)}th`;
+  if (id === 'priorities') return `${taskStats.value.open}`;
+  if (id === 'log') return `${state.logs.length}`;
+  if (id === 'goals') return `${Math.round(goalStats.value.pct)}%`;
   return '';
 }
 
@@ -107,12 +112,12 @@ onBeforeUnmount(() => {
   </Transition>
 
   <aside
-    class="fixed inset-y-0 left-0 z-50 flex w-[256px] shrink-0 flex-col border-r border-line bg-canvas-alt transition-transform duration-200 ease-out lg:static lg:translate-x-0"
+    class="fixed inset-y-0 left-0 z-50 flex h-[100dvh] w-[min(264px,85vw)] shrink-0 flex-col overflow-y-auto border-r border-line bg-canvas-alt transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:w-[256px] lg:translate-x-0"
     :class="mobileOpen ? 'translate-x-0' : '-translate-x-full'"
     aria-label="Điều hướng chính"
   >
     <!-- Brand -->
-    <div class="flex h-16 shrink-0 items-center justify-between border-b border-line px-5">
+    <div class="flex h-14 shrink-0 items-center justify-between border-b border-line px-5 sm:h-16">
       <button
         type="button"
         class="flex items-center gap-2.5 text-left focus-visible:outline-none"
@@ -123,16 +128,14 @@ onBeforeUnmount(() => {
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          stroke-width="1.75"
+          stroke-width="1.8"
           aria-hidden="true"
         >
-          <circle cx="12" cy="12" r="9.5" opacity="0.4" />
-          <circle cx="12" cy="12" r="5.5" opacity="0.65" />
-          <path d="M12 12L18.5 5.5" stroke-width="2" stroke-linecap="round" />
-          <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+          <rect x="3" y="3" width="18" height="18" rx="4.5" opacity="0.45" />
+          <path d="M7.5 8.5h9M7.5 12.5h6.5M7.5 16.5h4" stroke-linecap="round" />
         </svg>
         <span class="whitespace-nowrap font-display text-[17px] font-bold tracking-tight text-ink">
-          QA War Room
+          Priority Room
         </span>
       </button>
 
@@ -147,7 +150,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Navigation links -->
-    <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+    <nav class="shrink-0 space-y-1 px-3 py-3 lg:flex-1 lg:overflow-y-auto lg:py-4">
       <button
         v-for="item in navItems"
         :key="item.id"
@@ -183,23 +186,98 @@ onBeforeUnmount(() => {
       </button>
     </nav>
 
-    <!-- Risk snapshot -->
+    <!-- Execution snapshot -->
     <div class="border-t border-line px-4 py-4">
       <div class="flex items-baseline justify-between gap-2">
-        <span class="text-xs font-medium text-ink-muted">Rủi ro sa thải</span>
-        <span class="font-mono text-xs font-semibold tabular-nums" :style="{ color: riskBand.color }">
-          {{ riskScore }}/100 · {{ riskBand.label }}
+        <span class="text-xs font-medium text-ink-muted">Điểm thực thi</span>
+        <span
+          class="font-mono text-xs font-semibold tabular-nums"
+          :style="{ color: executionBand.color }"
+        >
+          {{ executionScore }}/100 · {{ executionBand.label }}
         </span>
       </div>
       <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
         <div
           class="h-full rounded-full transition-all duration-500 ease-out"
-          :style="{ width: `${riskScore}%`, backgroundColor: riskBand.color }"
+          :style="{ width: `${executionScore}%`, backgroundColor: executionBand.color }"
         />
       </div>
     </div>
 
-    <!-- Data management (JSON Backup / Import / Reset) -->
+    <!-- Account & sync -->
+    <div class="space-y-2.5 border-t border-line px-4 py-4">
+      <p class="text-xs font-medium text-ink-muted">Tài khoản</p>
+
+      <button
+        v-if="!currentUser"
+        type="button"
+        :disabled="authBusy"
+        class="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-cyan-accent/45 bg-cyan-accent/10 px-3 py-2 text-xs font-semibold text-cyan-soft transition-colors hover:bg-cyan-accent/18 disabled:cursor-not-allowed disabled:opacity-50"
+        @click="handleGoogleSignIn"
+      >
+        <LogIn class="h-3.5 w-3.5" />
+        <span>{{ authBusy ? 'Đang kết nối…' : 'Đăng nhập Google' }}</span>
+      </button>
+
+      <div v-else class="space-y-2">
+        <div class="flex items-center gap-2.5 rounded-lg border border-line bg-surface px-2.5 py-2">
+          <img
+            v-if="currentUser.photoURL"
+            :src="currentUser.photoURL"
+            :alt="currentUser.displayName || currentUser.email"
+            referrerpolicy="no-referrer"
+            class="h-7 w-7 shrink-0 rounded-full object-cover"
+          />
+          <div
+            v-else
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-accent/15 font-display text-xs font-semibold text-emerald-accent"
+          >
+            {{ (currentUser.displayName || currentUser.email || 'U').slice(0, 1).toUpperCase() }}
+          </div>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-xs font-medium text-ink">
+              {{ currentUser.displayName || currentUser.email }}
+            </p>
+            <p v-if="currentUser.displayName && currentUser.email" class="truncate text-[11px] text-ink-faint">
+              {{ currentUser.email }}
+            </p>
+          </div>
+          <button
+            type="button"
+            :disabled="authBusy"
+            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-50"
+            title="Đăng xuất"
+            aria-label="Đăng xuất"
+            @click="handleSignOut"
+          >
+            <LogOut class="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div
+          v-if="syncError"
+          class="flex items-center justify-between gap-2 rounded-lg border border-coral-accent/40 bg-coral-accent/10 px-2.5 py-1.5 text-[11px] text-coral-soft"
+        >
+          <span class="truncate">{{ syncError }}</span>
+          <button
+            type="button"
+            :disabled="syncBusy"
+            class="inline-flex shrink-0 items-center gap-1 font-medium text-ink hover:underline disabled:opacity-50"
+            @click="retryCloudSync"
+          >
+            <RefreshCw class="h-3 w-3" :class="syncBusy ? 'animate-spin' : ''" />
+            <span>Thử lại</span>
+          </button>
+        </div>
+      </div>
+
+      <p v-if="!currentUser" class="text-[11px] leading-snug text-ink-faint">
+        Đăng nhập để lưu và đồng bộ dữ liệu trên nhiều thiết bị.
+      </p>
+    </div>
+
+    <!-- Data management -->
     <div class="space-y-2 border-t border-line px-4 py-4">
       <p class="text-xs font-medium text-ink-muted">Quản lý dữ liệu</p>
       <div class="grid grid-cols-2 gap-2">

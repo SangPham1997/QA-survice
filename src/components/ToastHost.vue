@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { AlertTriangle, CheckCircle2, RotateCcw, XCircle } from 'lucide-vue-next';
-import { useWarRoom } from '../composables/useWarRoom';
+import { usePriorityRoom } from '../composables/usePriorityRoom';
 
-const { toasts, triggerUndo, dismissToast } = useWarRoom();
+const { toasts, triggerUndo, dismissToast } = usePriorityRoom();
 </script>
 
 <template>
   <div
-    class="pointer-events-none fixed bottom-5 right-5 z-[70] flex w-[min(380px,calc(100vw-2.5rem))] flex-col gap-2.5"
+    class="pointer-events-none fixed inset-x-3.5 bottom-4 z-[70] flex flex-col gap-2.5 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:w-[380px]"
     aria-live="polite"
   >
     <TransitionGroup name="toast">

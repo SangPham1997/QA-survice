@@ -27,19 +27,38 @@ interface SanitizedContext {
   day: number;
   weekLabel: string;
   phaseLabel: string;
-  riskScore: number;
-  riskLabel: string;
+  executionScore: number;
+  executionLabel: string;
   northStar: string;
   weeklyFocus: string;
-  openTasks: Array<{ p: number; week: string; impact: string; title: string }>;
+  openTasks: Array<{
+    p: number;
+    title: string;
+    category: string;
+    impact: number;
+    urgency: number;
+    score: number;
+    dueDate: string;
+    overdue: boolean;
+    status: string;
+  }>;
   doneTasksCount: number;
   totalTasksCount: number;
-  recentProofs: Array<{ date: string; type: string; title: string; impact: string; hours: number }>;
-  totalHoursSaved: number;
-  skills: Array<{ name: string; done: number; total: number }>;
-  fundMonths: number;
-  fundTarget: number;
-  weeklyTouches: number;
+  overdueCount: number;
+  recentLogs: Array<{
+    date: string;
+    type: string;
+    title: string;
+    impactNote: string;
+    hours: number;
+  }>;
+  totalHoursLogged: number;
+  goals: Array<{
+    title: string;
+    done: number;
+    total: number;
+    targetDate: string;
+  }>;
 }
 
 function sanitizeContext(raw: unknown): SanitizedContext | null {
@@ -51,96 +70,107 @@ function sanitizeContext(raw: unknown): SanitizedContext | null {
         .slice(0, 20)
         .map((t) => {
           const item = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>;
+          const impact = clampNumber(item.impact, 1, 5, 3);
+          const urgency = clampNumber(item.urgency, 1, 5, 3);
           return {
             p: clampNumber(item.p, 1, 4, 1),
-            week: cleanText(item.week, 24),
-            impact: cleanText(item.impact, 16),
             title: cleanText(item.title, 180),
+            category: cleanText(item.category, 32),
+            impact,
+            urgency,
+            score: clampNumber(item.score, 1, 25, impact * urgency),
+            dueDate: cleanText(item.dueDate, 20),
+            overdue: Boolean(item.overdue),
+            status: cleanText(item.status, 16),
           };
         })
         .filter((t) => t.title)
     : [];
 
-  const recentProofs = Array.isArray(o.recentProofs)
-    ? o.recentProofs
+  const recentLogs = Array.isArray(o.recentLogs)
+    ? o.recentLogs
         .slice(0, 10)
-        .map((p) => {
-          const item = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
+        .map((l) => {
+          const item = (l && typeof l === 'object' ? l : {}) as Record<string, unknown>;
           return {
             date: cleanText(item.date, 20),
             type: cleanText(item.type, 40),
             title: cleanText(item.title, 180),
-            impact: cleanText(item.impact, 180),
-            hours: clampNumber(item.hours, 0, 168, 0),
+            impactNote: cleanText(item.impactNote, 180),
+            hours: clampNumber(item.hours, 0, 500, 0),
           };
         })
-        .filter((p) => p.title)
+        .filter((l) => l.title)
     : [];
 
-  const skills = Array.isArray(o.skills)
-    ? o.skills
-        .slice(0, 5)
-        .map((s) => {
-          const item = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+  const goals = Array.isArray(o.goals)
+    ? o.goals
+        .slice(0, 10)
+        .map((g) => {
+          const item = (g && typeof g === 'object' ? g : {}) as Record<string, unknown>;
           return {
-            name: cleanText(item.name, 80),
-            done: clampNumber(item.done, 0, 10, 0),
-            total: clampNumber(item.total, 1, 10, 5),
+            title: cleanText(item.title, 160),
+            done: clampNumber(item.done, 0, 50, 0),
+            total: clampNumber(item.total, 0, 50, 0),
+            targetDate: cleanText(item.targetDate, 20),
           };
         })
-        .filter((s) => s.name)
+        .filter((g) => g.title)
     : [];
 
   return {
     day: clampNumber(o.day, 0, 365, 1),
     weekLabel: cleanText(o.weekLabel, 24),
     phaseLabel: cleanText(o.phaseLabel, 48),
-    riskScore: clampNumber(o.riskScore, 0, 100, 78),
-    riskLabel: cleanText(o.riskLabel, 24),
+    executionScore: clampNumber(o.executionScore, 0, 100, 0),
+    executionLabel: cleanText(o.executionLabel, 32),
     northStar: cleanText(o.northStar, 500),
     weeklyFocus: cleanText(o.weeklyFocus, 300),
     openTasks,
     doneTasksCount: clampNumber(o.doneTasksCount, 0, 500, 0),
     totalTasksCount: clampNumber(o.totalTasksCount, 0, 500, 0),
-    recentProofs,
-    totalHoursSaved: clampNumber(o.totalHoursSaved, 0, 168, 0),
-    skills,
-    fundMonths: clampNumber(o.fundMonths, 0, 120, 0),
-    fundTarget: clampNumber(o.fundTarget, 1, 24, 6),
-    weeklyTouches: clampNumber(o.weeklyTouches, 0, 100, 0),
+    overdueCount: clampNumber(o.overdueCount, 0, 500, 0),
+    recentLogs,
+    totalHoursLogged: clampNumber(o.totalHoursLogged, 0, 2000, 0),
+    goals,
   };
 }
 
 function buildContextBlock(ctx: SanitizedContext): string {
   const lines: string[] = [
-    '[DỮ LIỆU HIỆN TẠI TỪ QA WAR ROOM]',
-    `- Tiến độ: Ngày ${ctx.day}/90 (${ctx.weekLabel}) · ${ctx.phaseLabel}`,
-    `- Chỉ số rủi ro sa thải: ${ctx.riskScore}/100 (${ctx.riskLabel})`,
-    `- Công việc: ${ctx.doneTasksCount}/${ctx.totalTasksCount} đã hoàn thành`,
-    `- Tổng giờ giải phóng ước tính: ${ctx.totalHoursSaved}h/tuần`,
-    `- Quỹ dự phòng: ${ctx.fundMonths.toFixed(1)} tháng (mục tiêu ${ctx.fundTarget} tháng)`,
-    `- Tương tác mạng lưới tuần này: ${ctx.weeklyTouches}/2 lần`,
+    '[DỮ LIỆU HIỆN TẠI TỪ PRIORITY ROOM]',
+    `- Chu kỳ: Ngày ${ctx.day}/90 (${ctx.weekLabel}) · ${ctx.phaseLabel}`,
+    `- Điểm tập trung & thực thi: ${ctx.executionScore}/100 (${ctx.executionLabel})`,
+    `- Tiến độ công việc: ${ctx.doneTasksCount}/${ctx.totalTasksCount} hoàn thành · ${ctx.overdueCount} việc quá hạn`,
+    `- Tổng giờ đã ghi trong Nhật ký: ${ctx.totalHoursLogged}h`,
   ];
-  if (ctx.northStar) lines.push(`- North Star: ${ctx.northStar}`);
+  if (ctx.northStar) lines.push(`- Định hướng chu kỳ: ${ctx.northStar}`);
   if (ctx.weeklyFocus) lines.push(`- Trọng tâm tuần: ${ctx.weeklyFocus}`);
   if (ctx.openTasks.length) {
-    lines.push('- Các việc chưa xong ưu tiên:');
+    lines.push('- Các việc chưa xong (xếp theo điểm Tác động × Khẩn cấp):');
     ctx.openTasks.forEach((t) => {
-      lines.push(`  • [P${t.p} · ${t.week} · tác động ${t.impact}] ${t.title}`);
-    });
-  }
-  if (ctx.recentProofs.length) {
-    lines.push('- Bằng chứng giá trị gần đây:');
-    ctx.recentProofs.forEach((p) => {
+      const due = t.dueDate ? ` · hạn ${t.dueDate}${t.overdue ? ' [QUÁ HẠN]' : ''}` : '';
+      const st = t.status === 'doing' ? ' · đang làm' : '';
       lines.push(
-        `  • (${p.date} · ${p.type}) ${p.title}${p.impact ? ` — Tác động: ${p.impact}` : ''}${p.hours > 0 ? ` (+${p.hours}h/tuần)` : ''}`,
+        `  • [P${t.p} · ${t.score}/25 (T${t.impact}·K${t.urgency}) · ${t.category}${st}${due}] ${t.title}`,
       );
     });
   }
-  if (ctx.skills.length) {
-    lines.push('- Tiến độ kỹ năng:');
-    ctx.skills.forEach((s) => {
-      lines.push(`  • ${s.name}: ${s.done}/${s.total}`);
+  if (ctx.recentLogs.length) {
+    lines.push('- Nhật ký kết quả gần đây:');
+    ctx.recentLogs.forEach((l) => {
+      lines.push(
+        `  • (${l.date} · ${l.type}) ${l.title}${l.impactNote ? ` — Tác động: ${l.impactNote}` : ''}${l.hours > 0 ? ` (${l.hours}h)` : ''}`,
+      );
+    });
+  }
+  if (ctx.goals.length) {
+    lines.push('- Mục tiêu chu kỳ:');
+    ctx.goals.forEach((g) => {
+      const pct = g.total > 0 ? Math.round((g.done / g.total) * 100) : 0;
+      lines.push(
+        `  • ${g.title}: ${g.done}/${g.total} cột mốc (${pct}%)${g.targetDate ? ` · hạn ${g.targetDate}` : ''}`,
+      );
     });
   }
   lines.push('[HẾT DỮ LIỆU]');
@@ -148,13 +178,13 @@ function buildContextBlock(ctx: SanitizedContext): string {
 }
 
 const SYSTEM_INSTRUCTION = [
-  'Bạn là Cố vấn Chiến lược QA/QE thực chiến, đồng hành trực tiếp với Sang (Junior QA đang hướng tới Quality Engineer trong 90 ngày, bối cảnh team QA giảm từ 4 xuống 2 và Senior đã nghỉ).',
+  'Bạn là Cố vấn Ưu tiên & Thực thi công việc thực tế, giúp người dùng ra quyết định sắc bén về việc nào nên làm ngay, việc nào nên lên lịch sâu, việc nào nên giao lại hoặc tạm bỏ.',
   'Nguyên tắc trả lời:',
   '1. Trả lời bằng tiếng Việt tự nhiên, thẳng thắn, bình tĩnh và thực dụng — không sáo rỗng, không động viên chung chung.',
-  '2. Khi có block [DỮ LIỆU HIỆN TẠI TỪ QA WAR ROOM], hãy dựa chính xác vào con số, việc P1–P4 chưa xong, bằng chứng và quỹ đệm đó để đưa lời khuyên sát thực tế; không tự bịa số liệu mới.',
-  '3. Ưu tiên cấu trúc ngắn gọn dễ đọc: tóm tắt nhận định trong 1–2 câu, sau đó là các gạch đầu dòng hành động cụ thể làm được ngay trong tuần.',
-  '4. Khi được nhờ soạn kịch bản nói chuyện với lead, CV, hoặc báo cáo release, hãy viết theo ngôn ngữ kinh doanh/rủi ro (thay vì % pass thuần tuý).',
-  '5. Giữ độ dài vừa phải (khoảng 120–320 từ trừ khi người dùng yêu cầu bản thảo chi tiết).',
+  '2. Khi có block [DỮ LIỆU HIỆN TẠI TỪ PRIORITY ROOM], hãy dựa chính xác vào điểm Tác động × Khẩn cấp (T×K trên thang 25), tầng P1–P4, hạn chót, việc quá hạn, nhật ký và mục tiêu được cung cấp; không tự bịa số liệu.',
+  '3. Ưu tiên cấu trúc ngắn gọn dễ quét: nhận định trọng tâm trong 1–2 câu, sau đó là danh sách hành động cụ thể làm được ngay (nêu rõ lý do vì sao chọn việc đó).',
+  '4. Khi người dùng quá tải, hãy mạnh dạn đề xuất cắt giảm/dời lịch P3–P4 để bảo vệ khung giờ tập trung sâu cho P1–P2.',
+  '5. Giữ độ dài vừa phải (khoảng 120–320 từ trừ khi người dùng yêu cầu bản nháp chi tiết).',
   '6. Chỉ sử dụng định dạng đơn giản: đoạn văn ngắn, danh sách gạch đầu dòng `- `, và in đậm `**từ khoá**`. Không dùng bảng HTML hay script.',
 ].join('\n');
 
@@ -204,7 +234,7 @@ export default async function handler(req: Request): Promise<Response> {
     .map((h) => {
       if (!h || typeof h !== 'object') return null;
       const item = h as Record<string, unknown>;
-      const role = item.role === 'assistant' ? 'Cố vấn' : item.role === 'user' ? 'Sang' : null;
+      const role = item.role === 'assistant' ? 'Cố vấn' : item.role === 'user' ? 'Người dùng' : null;
       const text = cleanText(item.text, 1600);
       if (!role || !text) return null;
       return `${role}: ${text}`;
@@ -219,7 +249,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (historyLines.length) {
     promptParts.push('[LỊCH SỬ HỘI THOẠI GẦN ĐÂY]', historyLines.join('\n\n'), '[HẾT LỊCH SỬ]');
   }
-  promptParts.push(`Câu hỏi mới từ Sang:\n${message}`);
+  promptParts.push(`Câu hỏi mới:\n${message}`);
 
   const ai = new GoogleGenAI({
     apiKey,

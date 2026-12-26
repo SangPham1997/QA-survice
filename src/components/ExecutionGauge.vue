@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { formatOneDecimal } from '../constants';
-import type { RiskBand, RiskBreakdown } from '../types';
+import type { ExecutionBand, ExecutionBreakdown } from '../types';
 
 const props = defineProps<{
   score: number;
-  band: RiskBand;
-  parts: RiskBreakdown;
+  band: ExecutionBand;
+  parts: ExecutionBreakdown;
 }>();
 
 const needleAngle = computed(() => props.score * 1.8 - 90);
-const delta = computed(() => 78 - props.score);
 
 const ticks = Array.from({ length: 11 }, (_, i) => {
   const th = Math.PI * (1 - i / 10);
@@ -34,18 +32,18 @@ const ticks = Array.from({ length: 11 }, (_, i) => {
 });
 
 const breakdownItems = computed(() => [
-  { label: 'Công việc', color: '#FFB224', value: props.parts.tasks },
-  { label: 'Bằng chứng', color: '#2CE08D', value: props.parts.proofs },
-  { label: 'Kỹ năng', color: '#38CFFB', value: props.parts.skills },
-  { label: 'Quỹ đệm', color: '#B78CFF', value: props.parts.fund },
+  { label: 'Ưu tiên P1–P2', color: '#FF5468', value: props.parts.priority, max: 40 },
+  { label: 'Mục tiêu chu kỳ', color: '#2CE08D', value: props.parts.goals, max: 25 },
+  { label: 'Đúng hạn', color: '#38CFFB', value: props.parts.onTime, max: 20 },
+  { label: 'Nhật ký kết quả', color: '#FFB224', value: props.parts.logs, max: 15 },
 ]);
 </script>
 
 <template>
-  <div class="flex h-full flex-col justify-between rounded-xl border border-line bg-surface p-6">
-    <div class="flex items-baseline justify-between gap-2">
-      <h3 class="font-display text-sm font-semibold text-ink">Chỉ số rủi ro sa thải</h3>
-      <span class="font-mono text-xs text-ink-faint tabular-nums">Xuất phát: 78</span>
+  <div class="flex h-full flex-col justify-between rounded-xl border border-line bg-surface p-4 sm:p-6">
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <h3 class="font-display text-sm font-semibold text-ink">Chỉ số tập trung & thực thi</h3>
+      <span class="whitespace-nowrap font-mono text-xs text-ink-faint tabular-nums">Thang 0–100</span>
     </div>
 
     <div class="my-4 flex flex-col items-center">
@@ -53,14 +51,14 @@ const breakdownItems = computed(() => [
         viewBox="0 0 220 134"
         class="h-auto w-full max-w-[260px]"
         role="img"
-        :aria-label="`Chỉ số rủi ro ${score} trên 100 — mức ${band.label}`"
+        :aria-label="`Chỉ số thực thi ${score} trên 100 — mức ${band.label}`"
       >
         <defs>
-          <linearGradient id="risk-arc-grad" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stop-color="#2CE08D" />
-            <stop offset="45%" stop-color="#FFB224" />
-            <stop offset="75%" stop-color="#FF7A45" />
-            <stop offset="100%" stop-color="#FF5468" />
+          <linearGradient id="exec-arc-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#FF5468" />
+            <stop offset="40%" stop-color="#FFB224" />
+            <stop offset="72%" stop-color="#38CFFB" />
+            <stop offset="100%" stop-color="#2CE08D" />
           </linearGradient>
         </defs>
         <path
@@ -73,7 +71,7 @@ const breakdownItems = computed(() => [
         <path
           d="M 24 112 A 86 86 0 0 1 196 112"
           fill="none"
-          stroke="url(#risk-arc-grad)"
+          stroke="url(#exec-arc-grad)"
           stroke-width="12"
           stroke-linecap="round"
           opacity="0.92"
@@ -113,8 +111,8 @@ const breakdownItems = computed(() => [
         <circle cx="110" cy="112" r="3.5" :fill="band.color" />
       </svg>
 
-      <div class="mt-1 flex items-baseline gap-2.5">
-        <span class="font-mono text-5xl font-bold leading-none text-ink tabular-nums">
+      <div class="mt-1 flex flex-wrap items-baseline justify-center gap-x-2.5 gap-y-1">
+        <span class="font-mono text-4xl font-bold leading-none text-ink tabular-nums sm:text-5xl">
           {{ score }}
         </span>
         <span class="font-mono text-sm text-ink-faint">/100</span>
@@ -122,35 +120,25 @@ const breakdownItems = computed(() => [
           {{ band.label }}
         </span>
       </div>
-
-      <p class="mt-2 font-mono text-xs tabular-nums">
-        <span v-if="delta > 0" class="text-emerald-soft">
-          Giảm {{ delta }} điểm so với xuất phát
-        </span>
-        <span v-else-if="delta < 0" class="text-coral-soft">
-          Tăng {{ -delta }} điểm — ưu tiên quay lại P1
-        </span>
-        <span v-else class="text-ink-muted">Đang ở mức xuất phát</span>
-      </p>
     </div>
 
     <div class="space-y-4">
-      <div class="grid grid-cols-2 gap-x-5 gap-y-2 border-t border-line pt-4">
+      <div class="grid grid-cols-1 gap-x-5 gap-y-2.5 border-t border-line pt-4 min-[420px]:grid-cols-2">
         <div
           v-for="item in breakdownItems"
           :key="item.label"
-          class="flex items-center justify-between text-xs"
+          class="flex min-w-0 items-center justify-between gap-2 text-xs"
         >
-          <span class="flex items-center gap-2 text-ink-muted">
+          <span class="flex min-w-0 items-center gap-2 text-ink-muted">
             <span
-              class="h-1.5 w-1.5 rounded-full"
+              class="h-1.5 w-1.5 shrink-0 rounded-full"
               :style="{ backgroundColor: item.color }"
               aria-hidden="true"
             />
-            {{ item.label }}
+            <span class="truncate">{{ item.label }}</span>
           </span>
-          <span class="font-mono font-medium text-ink tabular-nums">
-            −{{ formatOneDecimal(item.value) }}
+          <span class="shrink-0 font-mono font-medium text-ink tabular-nums">
+            {{ item.value }}<span class="text-ink-faint">/{{ item.max }}</span>
           </span>
         </div>
       </div>

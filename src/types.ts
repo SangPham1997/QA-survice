@@ -1,12 +1,14 @@
 export type Priority = 1 | 2 | 3 | 4;
-export type ImpactKey = 'cao' | 'vua' | 'thap';
-export type ProofType = 'risk' | 'bug' | 'process' | 'biz';
-export type SkillKey = 'playwright' | 'cicd' | 'ai';
-export type SortMode = 'manual' | 'impact' | 'week' | 'open';
-export type StatusFilter = 'all' | 'open' | 'done';
+export type ScoreLevel = 1 | 2 | 3 | 4 | 5;
+export type TaskStatus = 'todo' | 'doing' | 'done';
+export type TaskCategory = 'chiến lược' | 'dự án' | 'vận hành' | 'cá nhân';
+export type LogType = 'outcome' | 'decision' | 'unblock' | 'improve';
+export type SortMode = 'score' | 'due' | 'impact' | 'urgency' | 'manual';
+export type StatusFilter = 'all' | 'active' | 'todo' | 'doing' | 'done';
 export type PriorityFilter = 'all' | '1' | '2' | '3' | '4';
-export type ProofSortMode = 'new' | 'old' | 'hours';
-export type TabId = 'overview' | 'plan' | 'log' | 'skills' | 'exit' | 'advisor';
+export type CategoryFilter = 'all' | TaskCategory;
+export type LogSortMode = 'new' | 'old' | 'hours';
+export type TabId = 'overview' | 'priorities' | 'log' | 'goals' | 'advisor';
 
 export interface AdvisorMessage {
   id: string;
@@ -20,49 +22,52 @@ export interface TaskItem {
   p: Priority;
   title: string;
   note: string;
-  week: string;
-  impact: ImpactKey;
-  done: boolean;
+  category: TaskCategory;
+  dueDate: string; // YYYY-MM-DD or ''
+  impact: ScoreLevel; // 1..5
+  urgency: ScoreLevel; // 1..5
+  status: TaskStatus;
 }
 
-export interface ProofItem {
+export interface LogItem {
   id: string;
   date: string;
-  type: ProofType;
+  type: LogType;
   title: string;
   detail: string;
-  impact: string;
+  impactNote: string;
   hours: number;
 }
 
-export interface SkillProgress {
-  m: boolean[];
-}
-
-export interface FundState {
-  saved: number;
-  monthly: number;
-  target: 3 | 6;
-}
-
-export interface CvItem {
-  t: string;
+export interface GoalMilestone {
+  id: string;
+  text: string;
   done: boolean;
 }
 
-export interface NetworkTouch {
+export interface GoalItem {
   id: string;
-  date: string;
-  note: string;
+  title: string;
+  category: TaskCategory;
+  targetDate: string;
+  color: string;
+  milestones: GoalMilestone[];
+}
+
+export interface ReviewItem {
+  id: string;
+  text: string;
+  done: boolean;
 }
 
 export interface ViewPreferences {
   p: PriorityFilter;
   status: StatusFilter;
+  category: CategoryFilter;
   sort: SortMode;
 }
 
-export interface WarRoomState {
+export interface PriorityRoomState {
   v: number;
   startDate: string;
   northStar: string;
@@ -70,25 +75,23 @@ export interface WarRoomState {
   nextReview: string;
   view: ViewPreferences;
   tasks: TaskItem[];
-  proofs: ProofItem[];
-  skills: Record<SkillKey, SkillProgress>;
-  fund: FundState;
-  cv: CvItem[];
-  touches: NetworkTouch[];
+  logs: LogItem[];
+  goals: GoalItem[];
+  weeklyReview: ReviewItem[];
 }
 
-export interface RiskBand {
+export interface ExecutionBand {
   min: number;
   label: string;
   color: string;
   hint: string;
 }
 
-export interface RiskBreakdown {
-  tasks: number;
-  proofs: number;
-  skills: number;
-  fund: number;
+export interface ExecutionBreakdown {
+  priority: number; // max 40
+  goals: number; // max 25
+  logs: number; // max 15
+  onTime: number; // max 20
 }
 
 export interface ToastItem {
@@ -101,4 +104,5 @@ export interface ToastItem {
 export type DrawerState =
   | { open: false }
   | { open: true; mode: 'task'; taskId: string | null; presetP: Priority }
-  | { open: true; mode: 'proof'; proofId: string };
+  | { open: true; mode: 'log'; logId: string }
+  | { open: true; mode: 'goal'; goalId: string | null };

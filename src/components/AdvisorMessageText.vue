@@ -84,7 +84,7 @@ const blocks = computed<Block[]>(() => {
 </script>
 
 <template>
-  <div class="space-y-2.5 text-sm leading-relaxed">
+  <div class="space-y-2.5 break-words text-sm leading-relaxed">
     <template v-for="(block, bIdx) in blocks" :key="bIdx">
       <h4 v-if="block.kind === 'heading'" class="pt-1 font-display text-[13.5px] font-semibold text-ink">
         {{ block.text }}
@@ -95,7 +95,7 @@ const blocks = computed<Block[]>(() => {
           <strong v-if="seg.kind === 'bold'" class="font-semibold text-ink">{{ seg.value }}</strong>
           <code
             v-else-if="seg.kind === 'code'"
-            class="rounded bg-canvas px-1.5 py-0.5 font-mono text-xs text-cyan-soft"
+            class="break-all rounded bg-canvas px-1.5 py-0.5 font-mono text-xs text-cyan-soft sm:break-words"
           >{{ seg.value }}</code>
           <template v-else>{{ seg.value }}</template>
         </template>
@@ -111,7 +111,7 @@ const blocks = computed<Block[]>(() => {
             <strong v-if="seg.kind === 'bold'" class="font-semibold text-ink">{{ seg.value }}</strong>
             <code
               v-else-if="seg.kind === 'code'"
-              class="rounded bg-canvas px-1.5 py-0.5 font-mono text-xs text-cyan-soft"
+              class="break-all rounded bg-canvas px-1.5 py-0.5 font-mono text-xs text-cyan-soft sm:break-words"
             >{{ seg.value }}</code>
             <template v-else>{{ seg.value }}</template>
           </template>

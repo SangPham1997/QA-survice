@@ -8,28 +8,52 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Wand2,
 } from 'lucide-vue-next';
-import { useWarRoom } from '../composables/useWarRoom';
-import { IMPACT_META, PRIORITIES, weekSortKey } from '../constants';
-import type { Priority, PriorityFilter, StatusFilter, TaskItem } from '../types';
+import { usePriorityRoom } from '../composables/usePriorityRoom';
+import {
+  PRIORITIES,
+  TASK_CATEGORIES,
+  TASK_STATUS_META,
+  computePriorityScore,
+  formatShortDate,
+  isTaskDueSoon,
+  isTaskOverdue,
+} from '../constants';
+import type {
+  CategoryFilter,
+  Priority,
+  PriorityFilter,
+  StatusFilter,
+  TaskItem,
+} from '../types';
 
 const {
   state,
   highlightedTaskId,
-  toggleTask,
+  overdueCount,
+  dueSoonCount,
+  toggleTaskDone,
   openTaskDrawer,
   removeTask,
+  autoTierByScore,
   bulkToggleLane,
   reorderTaskInLane,
-} = useWarRoom();
+} = usePriorityRoom();
 
 const searchQuery = ref('');
+const dueFilterOnly = ref(false);
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const dragId = ref<string | null>(null);
 const dragOverId = ref<string | null>(null);
 
 const canDrag = computed(
-  () => state.view.sort === 'manual' && !searchQuery.value.trim() && state.view.status === 'all',
+  () =>
+    state.view.sort === 'manual' &&
+    !searchQuery.value.trim() &&
+    state.view.status === 'all' &&
+    state.view.category === 'all' &&
+    !dueFilterOnly.value,
 );
 
 const priorityTabs: Array<{ value: PriorityFilter; label: string }> = [
@@ -42,8 +66,17 @@ const priorityTabs: Array<{ value: PriorityFilter; label: string }> = [
 
 const statusTabs: Array<{ value: StatusFilter; label: string }> = [
   { value: 'all', label: 'Mọi trạng thái' },
-  { value: 'open', label: 'Chưa xong' },
-  { value: 'done', label: 'Đã xong' },
+  { value: 'active', label: 'Chưa xong' },
+  { value: 'doing', label: 'Đang làm' },
+  { value: 'done', label: 'Hoàn thành' },
+];
+
+const categoryTabs: Array<{ value: CategoryFilter; label: string }> = [
+  { value: 'all', label: 'Mọi nhóm' },
+  { value: 'chiến lược', label: 'Chiến lược' },
+  { value: 'dự án', label: 'Dự án' },
+  { value: 'vận hành', label: 'Vận hành' },
+  { value: 'cá nhân', label: 'Cá nhân' },
 ];
 
 const visibleLanes = computed<Priority[]>(() => {
@@ -56,57 +89,106 @@ function laneAllTasks(p: Priority): TaskItem[] {
 }
 
 function laneDoneCount(p: Priority): number {
-  return state.tasks.filter((t) => t.p === p && t.done).length;
+  return state.tasks.filter((t) => t.p === p && t.status === 'done').length;
 }
 
 function laneVisibleTasks(p: Priority): TaskItem[] {
   let arr = state.tasks.filter((t) => t.p === p);
-  if (state.view.status === 'open') arr = arr.filter((t) => !t.done);
-  if (state.view.status === 'done') arr = arr.filter((t) => t.done);
+  if (state.view.status === 'active') arr = arr.filter((t) => t.status !== 'done');
+  else if (state.view.status === 'doing') arr = arr.filter((t) => t.status === 'doing');
+  else if (state.view.status === 'todo') arr = arr.filter((t) => t.status === 'todo');
+  else if (state.view.status === 'done') arr = arr.filter((t) => t.status === 'done');
+
+  if (state.view.category !== 'all') {
+    arr = arr.filter((t) => t.category === state.view.category);
+  }
+  if (dueFilterOnly.value) {
+    arr = arr.filter((t) => isTaskOverdue(t) || isTaskDueSoon(t));
+  }
+
   const q = searchQuery.value.trim().toLowerCase();
   if (q) {
     arr = arr.filter((t) =>
-      `${t.title} ${t.note} ${t.week}`.toLowerCase().includes(q),
+      `${t.title} ${t.note} ${t.category}`.toLowerCase().includes(q),
     );
   }
+
   const sort = state.view.sort;
-  if (sort === 'impact') {
-    arr = arr.slice().sort((a, b) => IMPACT_META[b.impact].weight - IMPACT_META[a.impact].weight);
-  } else if (sort === 'week') {
-    arr = arr.slice().sort((a, b) => weekSortKey(a.week) - weekSortKey(b.week));
-  } else if (sort === 'open') {
+  if (sort === 'score') {
     arr = arr
       .slice()
       .sort(
         (a, b) =>
-          Number(a.done) - Number(b.done) ||
-          IMPACT_META[b.impact].weight - IMPACT_META[a.impact].weight,
+          Number(a.status === 'done') - Number(b.status === 'done') ||
+          computePriorityScore(b) - computePriorityScore(a) ||
+          b.impact - a.impact,
+      );
+  } else if (sort === 'due') {
+    arr = arr.slice().sort((a, b) => {
+      if (a.status === 'done' && b.status !== 'done') return 1;
+      if (b.status === 'done' && a.status !== 'done') return -1;
+      return (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99');
+    });
+  } else if (sort === 'impact') {
+    arr = arr
+      .slice()
+      .sort(
+        (a, b) =>
+          Number(a.status === 'done') - Number(b.status === 'done') ||
+          b.impact - a.impact ||
+          b.urgency - a.urgency,
+      );
+  } else if (sort === 'urgency') {
+    arr = arr
+      .slice()
+      .sort(
+        (a, b) =>
+          Number(a.status === 'done') - Number(b.status === 'done') ||
+          b.urgency - a.urgency ||
+          b.impact - a.impact,
       );
   }
   return arr;
 }
 
-function applyPreset(preset: 'now' | 'done' | 'reset') {
+function applyPreset(preset: 'now' | 'due' | 'done' | 'reset') {
+  dueFilterOnly.value = false;
   if (preset === 'now') {
     state.view.p = 'all';
-    state.view.status = 'open';
-    state.view.sort = 'impact';
+    state.view.status = 'active';
+    state.view.category = 'all';
+    state.view.sort = 'score';
+  } else if (preset === 'due') {
+    state.view.p = 'all';
+    state.view.status = 'active';
+    state.view.category = 'all';
+    state.view.sort = 'due';
+    dueFilterOnly.value = true;
   } else if (preset === 'done') {
     state.view.p = 'all';
     state.view.status = 'done';
-    state.view.sort = 'manual';
+    state.view.category = 'all';
+    state.view.sort = 'score';
   } else {
     state.view.p = 'all';
     state.view.status = 'all';
-    state.view.sort = 'manual';
+    state.view.category = 'all';
+    state.view.sort = 'score';
     searchQuery.value = '';
   }
 }
 
-function impactClass(impact: TaskItem['impact']): string {
-  if (impact === 'cao') return 'text-amber-soft';
-  if (impact === 'vua') return 'text-cyan-accent';
+function scoreToneClass(score: number): string {
+  if (score >= 16) return 'text-coral-soft';
+  if (score >= 10) return 'text-emerald-soft';
+  if (score >= 6) return 'text-amber-soft';
   return 'text-ink-faint';
+}
+
+function dueLabel(task: TaskItem): string {
+  if (!task.dueDate) return '';
+  if (isTaskOverdue(task)) return `Quá hạn ${formatShortDate(task.dueDate)}`;
+  return `Hạn ${formatShortDate(task.dueDate)}`;
 }
 
 function onDragStart(e: DragEvent, task: TaskItem) {
@@ -157,11 +239,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
 
 <template>
   <div class="space-y-5">
-    <!-- Filter & control toolbar -->
-    <div class="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
-      <div class="flex flex-wrap items-center gap-3">
+    <!-- Toolbar -->
+    <div class="flex flex-col gap-3 rounded-xl border border-line bg-surface p-3.5 sm:p-4">
+      <div class="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <!-- Search -->
-        <div class="relative min-w-[220px] flex-1 sm:max-w-xs">
+        <div class="relative w-full min-w-0 sm:min-w-[200px] sm:flex-1 sm:max-w-xs">
           <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
           <input
             ref="searchInputRef"
@@ -173,13 +255,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
           />
         </div>
 
-        <!-- Priority segmented filter -->
-        <div class="flex items-center gap-0.5 rounded-lg border border-line bg-canvas-alt p-1">
+        <!-- Tier tabs -->
+        <div class="flex w-full max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-canvas-alt p-1 sm:w-auto">
           <button
             v-for="tab in priorityTabs"
             :key="tab.value"
             type="button"
-            class="whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+            class="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:py-1"
             :class="
               state.view.p === tab.value
                 ? 'bg-surface-elevated text-ink'
@@ -191,13 +273,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
           </button>
         </div>
 
-        <!-- Status segmented filter -->
-        <div class="flex items-center gap-0.5 rounded-lg border border-line bg-canvas-alt p-1">
+        <!-- Status tabs -->
+        <div class="flex w-full max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-canvas-alt p-1 sm:w-auto">
           <button
             v-for="tab in statusTabs"
             :key="tab.value"
             type="button"
-            class="whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+            class="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors sm:py-1"
             :class="
               state.view.status === tab.value
                 ? 'bg-surface-elevated text-ink'
@@ -209,34 +291,59 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
           </button>
         </div>
 
-        <select
-          v-model="state.view.sort"
-          aria-label="Sắp xếp công việc"
-          class="rounded-lg border border-line bg-canvas-alt px-3 py-2 text-xs font-medium text-ink focus:border-cyan-accent focus:outline-none"
-        >
-          <option value="manual">Thứ tự của bạn</option>
-          <option value="impact">Tác động cao trước</option>
-          <option value="week">Theo tuần / tháng</option>
-          <option value="open">Chưa xong trước</option>
-        </select>
+        <div class="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:flex sm:w-auto sm:items-center sm:gap-2.5">
+          <select
+            v-model="state.view.category"
+            aria-label="Lọc nhóm công việc"
+            class="w-full rounded-lg border border-line bg-canvas-alt px-3 py-2 text-xs font-medium text-ink focus:border-cyan-accent focus:outline-none sm:w-auto"
+          >
+            <option v-for="cat in categoryTabs" :key="cat.value" :value="cat.value">
+              {{ cat.label }}
+            </option>
+          </select>
+
+          <select
+            v-model="state.view.sort"
+            aria-label="Sắp xếp công việc"
+            class="w-full rounded-lg border border-line bg-canvas-alt px-3 py-2 text-xs font-medium text-ink focus:border-cyan-accent focus:outline-none sm:w-auto"
+          >
+            <option value="score">Điểm ưu tiên cao nhất</option>
+            <option value="due">Hạn chót gần nhất</option>
+            <option value="impact">Tác động cao nhất</option>
+            <option value="urgency">Độ khẩn cao nhất</option>
+            <option value="manual">Thứ tự của bạn</option>
+          </select>
+        </div>
       </div>
 
-      <!-- Quick view presets -->
+      <!-- Presets & auto-tier action -->
       <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
         <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            class="whitespace-nowrap rounded-md border border-line bg-canvas-alt px-2.5 py-1 text-xs font-medium text-ink-muted transition-colors hover:border-amber-accent/60 hover:text-amber-soft"
+            class="whitespace-nowrap rounded-md border border-line bg-canvas-alt px-2.5 py-1 text-xs font-medium text-ink-muted transition-colors hover:border-coral-accent/60 hover:text-coral-soft"
             @click="applyPreset('now')"
           >
-            Cần làm ngay
+            Làm ngay
+          </button>
+          <button
+            type="button"
+            class="whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
+            :class="
+              dueFilterOnly
+                ? 'border-amber-accent bg-amber-accent/15 text-amber-soft'
+                : 'border-line bg-canvas-alt text-ink-muted hover:border-amber-accent/60 hover:text-amber-soft'
+            "
+            @click="applyPreset('due')"
+          >
+            Sắp / quá hạn ({{ overdueCount + dueSoonCount }})
           </button>
           <button
             type="button"
             class="whitespace-nowrap rounded-md border border-line bg-canvas-alt px-2.5 py-1 text-xs font-medium text-ink-muted transition-colors hover:border-emerald-accent/60 hover:text-emerald-soft"
             @click="applyPreset('done')"
           >
-            Đã hoàn thành
+            Hoàn thành
           </button>
           <button
             type="button"
@@ -246,13 +353,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
             Xoá bộ lọc
           </button>
         </div>
-        <span class="text-xs text-ink-faint">
-          {{ canDrag ? 'Kéo thả trong cùng nhóm để sắp xếp thứ tự' : 'Chuyển về «Thứ tự của bạn» và xoá bộ lọc để kéo thả' }}
-        </span>
+
+        <button
+          type="button"
+          class="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-cyan-accent/45 bg-cyan-accent/10 px-3 py-2 text-xs font-semibold text-cyan-soft transition-colors hover:bg-cyan-accent/20 sm:w-auto sm:py-1.5"
+          @click="autoTierByScore"
+        >
+          <Wand2 class="h-3.5 w-3.5" />
+          <span>Tự xếp hạng P1–P4</span>
+        </button>
       </div>
     </div>
 
-    <!-- Lanes grid -->
+    <!-- Formula guide line -->
+    <p class="px-1 text-xs text-ink-faint">
+      Công thức: <span class="font-mono text-ink-muted">Điểm = Tác động (T, 1–5) × Khẩn cấp (K, 1–5)</span>
+      · P1 (T≥4 & K≥4 hoặc điểm ≥16) · P2 (T≥4) · P3 (K≥4) · P4 (còn lại).
+      <span v-if="!canDrag"> Chọn «Thứ tự của bạn» và xoá bộ lọc để kéo thả.</span>
+    </p>
+
+    <!-- 4 Priority Lanes -->
     <div
       class="grid items-start gap-4"
       :class="
@@ -264,14 +384,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
       <section
         v-for="p in visibleLanes"
         :key="p"
-        class="flex flex-col rounded-xl border border-line bg-surface"
+        class="flex min-w-0 flex-col rounded-xl border border-line bg-surface"
       >
-        <!-- Lane header -->
-        <div class="border-b border-line px-4 pb-3.5 pt-4">
+        <div class="border-b border-line px-3.5 pb-3.5 pt-3.5 sm:px-4 sm:pt-4">
           <div class="flex items-start justify-between gap-2">
             <div>
               <p class="font-mono text-xs font-semibold" :style="{ color: PRIORITIES[p].color }">
-                P{{ p }} · {{ PRIORITIES[p].time }}
+                P{{ p }} · {{ PRIORITIES[p].subtitle }}
               </p>
               <h3 class="mt-0.5 font-display text-[15px] font-semibold text-ink">
                 {{ PRIORITIES[p].name }}
@@ -281,8 +400,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
               <button
                 type="button"
                 class="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-surface-hover hover:text-emerald-soft"
-                :title="`Đánh dấu hoàn thành cả nhóm P${p}`"
-                :aria-label="`Đánh dấu hoàn thành cả nhóm P${p}`"
+                :title="`Hoàn thành cả tầng P${p}`"
+                :aria-label="`Hoàn thành cả tầng P${p}`"
                 @click="bulkToggleLane(p, true)"
               >
                 <CheckCheck class="h-3.5 w-3.5" />
@@ -290,8 +409,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
               <button
                 type="button"
                 class="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-surface-hover hover:text-ink"
-                :title="`Bỏ đánh dấu cả nhóm P${p}`"
-                :aria-label="`Bỏ đánh dấu cả nhóm P${p}`"
+                :title="`Đặt lại cả tầng P${p}`"
+                :aria-label="`Đặt lại cả tầng P${p}`"
                 @click="bulkToggleLane(p, false)"
               >
                 <RotateCcw class="h-3.5 w-3.5" />
@@ -315,7 +434,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
           </div>
         </div>
 
-        <!-- Task list -->
         <ul class="divide-y divide-line/60 px-2 py-1">
           <li
             v-for="task in laneVisibleTasks(p)"
@@ -334,9 +452,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
             @dragend="onDragEnd"
           >
             <span
-              class="mt-1 shrink-0 text-ink-faint/40 transition-colors"
+              class="mt-1 hidden shrink-0 text-ink-faint/40 transition-colors sm:inline-flex"
               :class="canDrag ? 'cursor-grab group-hover:text-ink-muted' : 'cursor-default opacity-25'"
-              :title="canDrag ? 'Kéo để đổi vị trí' : 'Bật «Thứ tự của bạn» để kéo thả'"
+              :title="canDrag ? 'Kéo để đổi vị trí' : 'Chọn «Thứ tự của bạn» để kéo thả'"
             >
               <GripVertical class="h-3.5 w-3.5" />
             </span>
@@ -345,9 +463,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
               type="checkbox"
               class="wr-check mt-0.5"
               :style="{ '--check-accent': PRIORITIES[p].color }"
-              :checked="task.done"
+              :checked="task.status === 'done'"
               :aria-label="`Hoàn thành: ${task.title}`"
-              @change="toggleTask(task.id)"
+              @change="toggleTaskDone(task.id)"
             />
 
             <div class="min-w-0 flex-1">
@@ -355,7 +473,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
                 type="button"
                 class="block w-full text-left text-[13.5px] font-medium leading-snug transition-colors"
                 :class="
-                  task.done
+                  task.status === 'done'
                     ? 'text-ink-faint line-through decoration-ink-faint/60'
                     : 'text-ink hover:text-cyan-soft'
                 "
@@ -363,10 +481,40 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
               >
                 {{ task.title }}
               </button>
-              <p class="mt-1 flex items-center gap-2 text-xs text-ink-faint">
-                <span class="font-mono">{{ task.week }}</span>
+
+              <p class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-ink-faint">
+                <span
+                  class="font-mono font-semibold tabular-nums"
+                  :class="scoreToneClass(computePriorityScore(task))"
+                >
+                  {{ computePriorityScore(task) }}/25
+                </span>
+                <span class="font-mono tabular-nums">
+                  (T{{ task.impact }}·K{{ task.urgency }})
+                </span>
                 <span aria-hidden="true">·</span>
-                <span :class="impactClass(task.impact)">Tác động {{ IMPACT_META[task.impact].label.toLowerCase() }}</span>
+                <span>{{ TASK_CATEGORIES[task.category].label }}</span>
+                <template v-if="task.status === 'doing'">
+                  <span aria-hidden="true">·</span>
+                  <span :style="{ color: TASK_STATUS_META.doing.color }">
+                    {{ TASK_STATUS_META.doing.label }}
+                  </span>
+                </template>
+                <template v-if="task.dueDate && task.status !== 'done'">
+                  <span aria-hidden="true">·</span>
+                  <span
+                    class="font-mono tabular-nums"
+                    :class="
+                      isTaskOverdue(task)
+                        ? 'text-coral-soft'
+                        : isTaskDueSoon(task)
+                          ? 'text-amber-soft'
+                          : ''
+                    "
+                  >
+                    {{ dueLabel(task) }}
+                  </span>
+                </template>
               </p>
             </div>
 
@@ -374,8 +522,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
               <button
                 type="button"
                 class="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-faint hover:bg-surface-elevated hover:text-cyan-soft"
-                title="Sửa chi tiết"
-                aria-label="Sửa chi tiết"
+                title="Sửa & chấm điểm"
+                aria-label="Sửa và chấm điểm"
                 @click="openTaskDrawer(task.id, p)"
               >
                 <Pencil class="h-3.5 w-3.5" />
@@ -399,12 +547,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSlashKey));
             {{
               laneAllTasks(p).length
                 ? 'Không có việc khớp bộ lọc hiện tại.'
-                : 'Chưa có công việc trong nhóm này.'
+                : 'Chưa có công việc trong tầng này.'
             }}
           </li>
         </ul>
 
-        <!-- Lane add trigger -->
         <div class="mt-auto border-t border-line p-2.5">
           <button
             type="button"

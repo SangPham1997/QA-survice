@@ -1,64 +1,64 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
 import { Check, FileCheck2, Pencil, Plus, Search, Trash2 } from 'lucide-vue-next';
-import { useWarRoom } from '../composables/useWarRoom';
+import { usePriorityRoom } from '../composables/usePriorityRoom';
 import {
-  PROOF_TYPES,
+  LOG_TYPES,
   formatDateVN,
   formatOneDecimal,
   todayISO,
 } from '../constants';
-import type { ProofSortMode, ProofType } from '../types';
+import type { LogSortMode, LogType } from '../types';
 
 const {
   state,
-  highlightedProofId,
-  proofHoursTotal,
-  proofStreakWeeks,
-  addProof,
-  openProofDrawer,
-  removeProof,
+  highlightedLogId,
+  logHoursTotal,
+  logStreakWeeks,
+  addLog,
+  openLogDrawer,
+  removeLog,
   pushToast,
-} = useWarRoom();
+} = usePriorityRoom();
 
 const form = reactive<{
-  type: ProofType;
+  type: LogType;
   date: string;
   hours: string;
   title: string;
   detail: string;
-  impact: string;
+  impactNote: string;
 }>({
-  type: 'risk',
+  type: 'outcome',
   date: todayISO(),
   hours: '',
   title: '',
   detail: '',
-  impact: '',
+  impactNote: '',
 });
 
 const searchQuery = ref('');
-const typeFilter = ref<'all' | ProofType>('all');
-const sortMode = ref<ProofSortMode>('new');
+const typeFilter = ref<'all' | LogType>('all');
+const sortMode = ref<LogSortMode>('new');
 
 const typeEntries = computed(() =>
-  (Object.keys(PROOF_TYPES) as ProofType[]).map((key) => ({
+  (Object.keys(LOG_TYPES) as LogType[]).map((key) => ({
     key,
-    label: PROOF_TYPES[key].label,
-    color: PROOF_TYPES[key].color,
-    count: state.proofs.filter((p) => p.type === key).length,
+    label: LOG_TYPES[key].label,
+    color: LOG_TYPES[key].color,
+    count: state.logs.filter((l) => l.type === key).length,
   })),
 );
 
-const filteredProofs = computed(() => {
-  let arr = state.proofs.slice();
+const filteredLogs = computed(() => {
+  let arr = state.logs.slice();
   if (typeFilter.value !== 'all') {
-    arr = arr.filter((p) => p.type === typeFilter.value);
+    arr = arr.filter((l) => l.type === typeFilter.value);
   }
   const q = searchQuery.value.trim().toLowerCase();
   if (q) {
-    arr = arr.filter((p) =>
-      `${p.title} ${p.detail} ${p.impact}`.toLowerCase().includes(q),
+    arr = arr.filter((l) =>
+      `${l.title} ${l.detail} ${l.impactNote}`.toLowerCase().includes(q),
     );
   }
   if (sortMode.value === 'new') {
@@ -73,43 +73,43 @@ const filteredProofs = computed(() => {
 
 function handleSubmit() {
   if (!form.title.trim()) {
-    pushToast('Cần nhập tiêu đề ngắn gọn cho bằng chứng này.', 'warn');
+    pushToast('Cần nhập tiêu đề ngắn gọn cho mục nhật ký.', 'warn');
     return;
   }
-  addProof({
+  addLog({
     date: form.date || todayISO(),
     type: form.type,
     title: form.title,
     detail: form.detail,
-    impact: form.impact,
+    impactNote: form.impactNote,
     hours: parseFloat(form.hours) || 0,
   });
   form.title = '';
   form.detail = '';
-  form.impact = '';
+  form.impactNote = '';
   form.hours = '';
 }
 </script>
 
 <template>
   <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
-    <!-- Add proof form -->
+    <!-- Add entry form -->
     <form
-      class="rounded-xl border border-line bg-surface p-6 xl:sticky xl:top-20 xl:col-span-4"
+      class="rounded-xl border border-line bg-surface p-4 sm:p-6 xl:sticky xl:top-20 xl:col-span-4"
       @submit.prevent="handleSubmit"
     >
       <div class="mb-4 flex items-center gap-2">
         <Plus class="h-4 w-4 text-emerald-accent" />
-        <h3 class="font-display text-base font-semibold text-ink">Ghi bằng chứng mới</h3>
+        <h3 class="font-display text-base font-semibold text-ink">Ghi nhận mới</h3>
       </div>
       <p class="mb-5 text-xs leading-relaxed text-ink-muted">
-        Thứ vô hình là thứ bị cắt trước. Ghi ngay khi bạn chặn sớm rủi ro, ngăn bug lớn hoặc
-        tiết kiệm thời gian cho team.
+        Lưu lại các kết quả, quyết định quan trọng và nút thắt đã gỡ để rà soát cuối tuần
+        và nhìn rõ hiệu quả thực sự của thời gian.
       </p>
 
       <div class="space-y-4">
         <div>
-          <span class="mb-2 block text-xs font-medium text-ink-muted">Loại bằng chứng</span>
+          <span class="mb-2 block text-xs font-medium text-ink-muted">Loại ghi nhận</span>
           <div class="grid grid-cols-2 gap-2">
             <button
               v-for="item in typeEntries"
@@ -138,24 +138,24 @@ function handleSubmit() {
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 items-end gap-3 min-[420px]:grid-cols-2">
           <div>
-            <label for="pf-date" class="mb-1.5 block text-xs font-medium text-ink-muted">
+            <label for="wl-date" class="mb-1.5 block text-xs font-medium text-ink-muted">
               Ngày
             </label>
             <input
-              id="pf-date"
+              id="wl-date"
               v-model="form.date"
               type="date"
               class="w-full rounded-lg border border-line bg-canvas-alt px-3 py-2 font-mono text-xs text-ink focus:border-cyan-accent focus:outline-none"
             />
           </div>
           <div>
-            <label for="pf-hours" class="mb-1.5 block text-xs font-medium text-ink-muted">
-              Giờ tiết kiệm / tuần
+            <label for="wl-hours" class="mb-1.5 block text-xs font-medium text-ink-muted">
+              Số giờ (đầu tư / tiết kiệm)
             </label>
             <input
-              id="pf-hours"
+              id="wl-hours"
               v-model="form.hours"
               type="number"
               min="0"
@@ -167,41 +167,41 @@ function handleSubmit() {
         </div>
 
         <div>
-          <label for="pf-title" class="mb-1.5 block text-xs font-medium text-ink-muted">
+          <label for="wl-title" class="mb-1.5 block text-xs font-medium text-ink-muted">
             Tiêu đề
           </label>
           <input
-            id="pf-title"
+            id="wl-title"
             v-model="form.title"
             type="text"
             required
-            placeholder="VD: Chặn race condition luồng thanh toán"
+            placeholder="VD: Cắt 2 cuộc họp lặp, thêm 3 giờ tập trung mỗi tuần"
             class="w-full rounded-lg border border-line bg-canvas-alt px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-cyan-accent focus:outline-none"
           />
         </div>
 
         <div>
-          <label for="pf-detail" class="mb-1.5 block text-xs font-medium text-ink-muted">
-            Chi tiết · chuyện gì đã xảy ra
+          <label for="wl-detail" class="mb-1.5 block text-xs font-medium text-ink-muted">
+            Chi tiết · bối cảnh & cách xử lý
           </label>
           <textarea
-            id="pf-detail"
+            id="wl-detail"
             v-model="form.detail"
             rows="3"
-            placeholder="Bối cảnh → hành động của bạn → kết quả cụ thể"
+            placeholder="Bối cảnh → quyết định hoặc hành động → kết quả cụ thể"
             class="w-full resize-y rounded-lg border border-line bg-canvas-alt px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-faint focus:border-cyan-accent focus:outline-none"
           />
         </div>
 
         <div>
-          <label for="pf-impact" class="mb-1.5 block text-xs font-medium text-ink-muted">
-            Tác động kinh doanh
+          <label for="wl-impact" class="mb-1.5 block text-xs font-medium text-ink-muted">
+            Tác động / kết quả đo lường được
           </label>
           <input
-            id="pf-impact"
-            v-model="form.impact"
+            id="wl-impact"
+            v-model="form.impactNote"
             type="text"
-            placeholder="VD: tránh hotfix 2 ngày, bảo vệ ~3% đơn giờ cao điểm"
+            placeholder="VD: Giảm 40% thời gian chờ duyệt hoặc giải phóng 4h/tuần"
             class="w-full rounded-lg border border-line bg-canvas-alt px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-faint focus:border-cyan-accent focus:outline-none"
           />
         </div>
@@ -216,18 +216,17 @@ function handleSubmit() {
       </div>
     </form>
 
-    <!-- Proof entries list -->
+    <!-- Log list -->
     <div class="space-y-4 xl:col-span-8">
-      <!-- Filter bar -->
-      <div class="space-y-3 rounded-xl border border-line bg-surface p-4">
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="relative min-w-[200px] flex-1">
+      <div class="space-y-3 rounded-xl border border-line bg-surface p-3.5 sm:p-4">
+        <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+          <div class="relative w-full min-w-0 sm:flex-1">
             <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" />
             <input
               v-model="searchQuery"
               type="text"
-              placeholder="Tìm bằng chứng…"
-              aria-label="Tìm bằng chứng"
+              placeholder="Tìm trong nhật ký…"
+              aria-label="Tìm trong nhật ký"
               class="w-full rounded-lg border border-line bg-canvas-alt py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-cyan-accent focus:outline-none"
             />
           </div>
@@ -235,7 +234,7 @@ function handleSubmit() {
           <select
             v-model="sortMode"
             aria-label="Sắp xếp nhật ký"
-            class="rounded-lg border border-line bg-canvas-alt px-3 py-2 text-xs font-medium text-ink focus:border-cyan-accent focus:outline-none"
+            class="w-full rounded-lg border border-line bg-canvas-alt px-3 py-2 text-xs font-medium text-ink focus:border-cyan-accent focus:outline-none sm:w-auto"
           >
             <option value="new">Mới nhất</option>
             <option value="old">Cũ nhất</option>
@@ -254,7 +253,7 @@ function handleSubmit() {
             "
             @click="typeFilter = 'all'"
           >
-            Tất cả <span class="ml-1 font-mono text-ink-faint tabular-nums">{{ state.proofs.length }}</span>
+            Tất cả <span class="ml-1 font-mono text-ink-faint tabular-nums">{{ state.logs.length }}</span>
           </button>
           <button
             v-for="item in typeEntries"
@@ -279,52 +278,52 @@ function handleSubmit() {
         </div>
       </div>
 
-      <!-- Summary line (unboxed metadata) -->
+      <!-- Summary line -->
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-ink-muted">
         <span>
-          <strong class="font-mono font-semibold text-ink tabular-nums">{{ state.proofs.length }}</strong>
-          mục bằng chứng
+          <strong class="font-mono font-semibold text-ink tabular-nums">{{ state.logs.length }}</strong>
+          mục ghi nhận
         </span>
         <span aria-hidden="true">·</span>
         <span>
           <strong class="font-mono font-semibold text-emerald-soft tabular-nums">
-            {{ formatOneDecimal(proofHoursTotal) }}h/tuần
+            {{ formatOneDecimal(logHoursTotal) }}h
           </strong>
-          giải phóng
+          đầu tư / tiết kiệm
         </span>
         <span aria-hidden="true">·</span>
-        <span v-if="proofStreakWeeks >= 2">
+        <span v-if="logStreakWeeks >= 2">
           Chuỗi
           <strong class="font-mono font-semibold text-amber-soft tabular-nums">
-            {{ proofStreakWeeks }}
+            {{ logStreakWeeks }}
           </strong>
           tuần liên tiếp có ghi
         </span>
-        <span v-else>Ghi đều mỗi tuần để giữ chuỗi bằng chứng</span>
+        <span v-else>Ghi đều mỗi tuần để giữ mạch theo dõi</span>
       </div>
 
       <!-- Entries -->
-      <div v-if="filteredProofs.length" class="space-y-3">
+      <div v-if="filteredLogs.length" class="space-y-3">
         <article
-          v-for="proof in filteredProofs"
-          :key="proof.id"
-          class="group rounded-xl border border-line bg-surface p-5 transition-colors hover:border-line-strong"
-          :class="highlightedProofId === proof.id ? 'border-emerald-accent/60 bg-emerald-accent/5' : ''"
+          v-for="log in filteredLogs"
+          :key="log.id"
+          class="group rounded-xl border border-line bg-surface p-4 transition-colors hover:border-line-strong sm:p-5"
+          :class="highlightedLogId === log.id ? 'border-emerald-accent/60 bg-emerald-accent/5' : ''"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="flex flex-wrap items-center gap-2 text-xs">
-              <span class="font-mono text-ink-faint tabular-nums">{{ formatDateVN(proof.date) }}</span>
+              <span class="font-mono text-ink-faint tabular-nums">{{ formatDateVN(log.date) }}</span>
               <span aria-hidden="true" class="text-ink-faint">·</span>
               <span
                 class="font-medium"
-                :style="{ color: PROOF_TYPES[proof.type].color }"
+                :style="{ color: LOG_TYPES[log.type].color }"
               >
-                {{ PROOF_TYPES[proof.type].label }}
+                {{ LOG_TYPES[log.type].label }}
               </span>
-              <template v-if="proof.hours > 0">
+              <template v-if="log.hours > 0">
                 <span aria-hidden="true" class="text-ink-faint">·</span>
                 <span class="font-mono text-cyan-soft tabular-nums">
-                  +{{ formatOneDecimal(proof.hours) }}h/tuần
+                  {{ formatOneDecimal(log.hours) }}h
                 </span>
               </template>
             </div>
@@ -334,8 +333,8 @@ function handleSubmit() {
                 type="button"
                 class="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-faint hover:bg-surface-elevated hover:text-cyan-soft"
                 title="Chỉnh sửa"
-                aria-label="Chỉnh sửa bằng chứng"
-                @click="openProofDrawer(proof.id)"
+                aria-label="Chỉnh sửa nhật ký"
+                @click="openLogDrawer(log.id)"
               >
                 <Pencil class="h-3.5 w-3.5" />
               </button>
@@ -343,8 +342,8 @@ function handleSubmit() {
                 type="button"
                 class="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-faint hover:bg-coral-accent/15 hover:text-coral-soft"
                 title="Xoá"
-                aria-label="Xoá bằng chứng"
-                @click="removeProof(proof.id)"
+                aria-label="Xoá nhật ký"
+                @click="removeLog(log.id)"
               >
                 <Trash2 class="h-3.5 w-3.5" />
               </button>
@@ -352,13 +351,13 @@ function handleSubmit() {
           </div>
 
           <h4 class="mt-2 font-display text-[15.5px] font-semibold text-ink">
-            {{ proof.title }}
+            {{ log.title }}
           </h4>
-          <p v-if="proof.detail" class="mt-1.5 text-sm leading-relaxed text-ink-muted">
-            {{ proof.detail }}
+          <p v-if="log.detail" class="mt-1.5 text-sm leading-relaxed text-ink-muted">
+            {{ log.detail }}
           </p>
-          <p v-if="proof.impact" class="mt-3 border-t border-line/70 pt-2.5 text-xs text-amber-soft">
-            Tác động: {{ proof.impact }}
+          <p v-if="log.impactNote" class="mt-3 border-t border-line/70 pt-2.5 text-xs text-amber-soft">
+            Tác động: {{ log.impactNote }}
           </p>
         </article>
       </div>
@@ -368,9 +367,9 @@ function handleSubmit() {
         class="flex flex-col items-center justify-center rounded-xl border border-dashed border-line-strong px-6 py-12 text-center"
       >
         <FileCheck2 class="mb-3 h-7 w-7 text-ink-faint" />
-        <p class="text-sm font-medium text-ink">Chưa có bằng chứng khớp bộ lọc</p>
+        <p class="text-sm font-medium text-ink">Chưa có mục nhật ký khớp bộ lọc</p>
         <p class="mt-1 max-w-md text-xs text-ink-muted">
-          Hãy ghi mục đầu tiên ở biểu mẫu bên trái hoặc xoá bộ lọc để xem toàn bộ nhật ký.
+          Hãy ghi một kết quả hoặc quyết định ở biểu mẫu bên trái, hoặc xoá bộ lọc để xem tất cả.
         </p>
       </div>
     </div>

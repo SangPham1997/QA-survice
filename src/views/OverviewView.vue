@@ -1,28 +1,39 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue';
-import { ArrowUpRight, Calendar, Check, Target } from 'lucide-vue-next';
-import RiskGauge from '../components/RiskGauge.vue';
-import { useWarRoom } from '../composables/useWarRoom';
-import { clamp, formatDateVN, formatOneDecimal } from '../constants';
+import { ArrowUpRight, Calendar, Check, Compass } from 'lucide-vue-next';
+import ExecutionGauge from '../components/ExecutionGauge.vue';
+import { usePriorityRoom } from '../composables/usePriorityRoom';
+import {
+  PRIORITIES,
+  TASK_CATEGORIES,
+  clamp,
+  computePriorityScore,
+  formatDateVN,
+  formatOneDecimal,
+  formatShortDate,
+  isTaskOverdue,
+} from '../constants';
 
 const {
   state,
-  riskParts,
-  riskScore,
-  riskBand,
+  executionParts,
+  executionScore,
+  executionBand,
   clampedDay,
   dayLabel,
   weekLabel,
   phaseInfo,
   reviewDaysLeft,
-  nextTask,
+  topThreeTasks,
   taskStats,
-  proofHoursTotal,
-  fundMonths,
+  overdueCount,
+  logHoursTotal,
+  goalStats,
   saveDirection,
   jumpToTask,
+  toggleTaskDone,
   activeTab,
-} = useWarRoom();
+} = usePriorityRoom();
 
 const form = reactive({
   startDate: state.startDate,
@@ -53,16 +64,7 @@ function handleSave() {
   saveDirection({ ...form });
 }
 
-function handleNextTaskClick() {
-  if (nextTask.value) {
-    jumpToTask(nextTask.value.id);
-  } else {
-    activeTab.value = 'plan';
-  }
-}
-
 const phaseToneClass = computed(() => {
-  if (phaseInfo.value.tone === 'hot') return 'text-coral-soft';
   if (phaseInfo.value.tone === 'warn') return 'text-amber-soft';
   if (phaseInfo.value.tone === 'ok') return 'text-emerald-soft';
   return 'text-cyan-soft';
@@ -70,85 +72,83 @@ const phaseToneClass = computed(() => {
 
 const reviewText = computed(() => {
   const diff = reviewDaysLeft.value;
-  if (diff < 0) return `Review quá hạn ${-diff} ngày — hãy đặt lại lịch sớm.`;
-  if (diff === 0) return 'Review diễn ra hôm nay — xem lại nhật ký giá trị trước buổi họp.';
-  return `Review kế tiếp ${formatDateVN(state.nextReview)} · còn ${diff} ngày`;
+  if (diff < 0) return `Rà soát quá hạn ${-diff} ngày — nên dành 15 phút cập nhật lại ưu tiên.`;
+  if (diff === 0) return 'Lịch rà soát tuần hôm nay — kiểm tra lại P1–P2 và Nhật ký.';
+  return `Rà soát kế tiếp ${formatDateVN(state.nextReview)} · còn ${diff} ngày`;
 });
 
 const kpis = computed(() => [
   {
-    label: 'Việc hoàn thành',
+    label: 'Việc P1 đang mở',
+    value: `${taskStats.value.openP1}`,
+    suffix: overdueCount.value > 0 ? ` · ${overdueCount.value} quá hạn` : ' việc',
+    sub:
+      overdueCount.value > 0
+        ? 'Cần giải quyết hoặc điều chỉnh lại hạn chót'
+        : 'Khẩn cấp & tác động cao nhất',
+    pct: clamp((taskStats.value.openP1 / 6) * 100, 0, 100),
+    color: '#FF5468',
+    tab: 'priorities' as const,
+  },
+  {
+    label: 'Tỷ lệ hoàn thành',
     value: `${taskStats.value.done}`,
     suffix: `/${taskStats.value.total}`,
-    sub: `Còn ${taskStats.value.open} việc · ưu tiên P1 trước`,
+    sub: `${taskStats.value.doing} đang làm · ${taskStats.value.open} còn lại`,
     pct: taskStats.value.pct,
-    color: '#FFB224',
-    tab: 'plan' as const,
-  },
-  {
-    label: 'Bằng chứng giá trị',
-    value: `${state.proofs.length}`,
-    suffix: ' mục',
-    sub: 'Mục tiêu tối thiểu 12 mục trong 90 ngày',
-    pct: clamp((state.proofs.length / 12) * 100, 0, 100),
     color: '#2CE08D',
+    tab: 'priorities' as const,
+  },
+  {
+    label: 'Giờ đầu tư / tiết kiệm',
+    value: formatOneDecimal(logHoursTotal.value),
+    suffix: 'h',
+    sub: `${state.logs.length} mục đã ghi trong Nhật ký`,
+    pct: clamp((logHoursTotal.value / 20) * 100, 0, 100),
+    color: '#FFB224',
     tab: 'log' as const,
   },
   {
-    label: 'Thời gian giải phóng',
-    value: formatOneDecimal(proofHoursTotal.value),
-    suffix: 'h/tuần',
-    sub: 'Từ automation và AI có kiểm chứng',
-    pct: clamp((proofHoursTotal.value / 10) * 100, 0, 100),
+    label: 'Tiến độ mục tiêu',
+    value: `${Math.round(goalStats.value.pct)}`,
+    suffix: '%',
+    sub: `${goalStats.value.doneMilestones}/${goalStats.value.totalMilestones} cột mốc của ${goalStats.value.goalsCount} mục tiêu`,
+    pct: goalStats.value.pct,
     color: '#38CFFB',
-    tab: 'log' as const,
-  },
-  {
-    label: 'Quỹ đệm',
-    value: formatOneDecimal(fundMonths.value),
-    suffix: ' tháng',
-    sub:
-      fundMonths.value >= 6
-        ? 'Đạt mức lý tưởng 6 tháng'
-        : fundMonths.value >= 3
-          ? 'Đã qua mốc tối thiểu 3 tháng'
-          : 'Dưới mốc tối thiểu 3 tháng',
-    pct: clamp((fundMonths.value / 6) * 100, 0, 100),
-    color: '#B78CFF',
-    tab: 'exit' as const,
+    tab: 'goals' as const,
   },
 ]);
 </script>
 
 <template>
   <div class="space-y-6">
-    <!-- Hero timeline strip -->
+    <!-- Hero + cycle bar -->
     <div class="space-y-4">
       <div class="max-w-3xl space-y-2">
         <p class="font-mono text-xs text-cyan-accent">
-          Sang Pham · Junior QA → Quality Engineer
+          Chu kỳ 90 ngày · Xếp hạng theo Tác động × Khẩn cấp
         </p>
         <h2
-          class="font-display text-3xl font-bold leading-tight text-ink sm:text-4xl"
+          class="font-display text-2xl font-bold leading-tight text-ink sm:text-3xl lg:text-4xl"
           style="text-wrap: balance"
         >
-          90 ngày để trở thành người
-          <span class="text-emerald-accent">khó thay thế</span>.
+          Tập trung vào đúng việc tạo ra
+          <span class="text-emerald-accent">tác động lớn nhất</span>.
         </h2>
         <p class="max-w-2xl text-sm leading-relaxed text-ink-muted sm:text-[15px]">
-          Team 4 → 2. Senior đã rời đi. Mỗi công việc hoàn thành, bằng chứng giá trị được ghi
-          nhận, kỹ năng mới và quỹ đệm đều hạ trực tiếp chỉ số rủi ro theo thời gian thực.
+          Chấm điểm từng đầu việc theo Tác động (1–5) và Độ khẩn cấp (1–5) để tách bạch việc
+          làm ngay, việc cần lên lịch sâu và phần có thể hoãn lại.
         </p>
       </div>
 
-      <div class="flex flex-col gap-4 rounded-xl border border-line bg-surface px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+      <div class="flex flex-col gap-3.5 rounded-xl border border-line bg-surface px-4 py-3.5 sm:px-5 sm:py-4 lg:flex-row lg:items-center lg:justify-between">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:gap-x-5">
           <label class="flex items-center gap-2 text-ink-muted">
-            <span>Bắt đầu</span>
+            <span class="whitespace-nowrap">Bắt đầu</span>
             <input
               v-model="form.startDate"
               type="date"
-              class="rounded-md border border-line bg-canvas-alt px-2.5 py-1.5 font-mono text-xs text-ink focus:border-cyan-accent focus:outline-none"
+              class="min-w-0 rounded-md border border-line bg-canvas-alt px-2.5 py-1.5 font-mono text-xs text-ink focus:border-cyan-accent focus:outline-none"
               @change="handleSave"
             />
           </label>
@@ -157,20 +157,14 @@ const kpis = computed(() => [
           <span class="font-medium" :class="phaseToneClass">{{ phaseInfo.label }}</span>
         </div>
 
-        <div class="flex items-center gap-3 sm:w-[280px]">
+        <div class="flex items-center gap-3 lg:w-[280px]">
           <div class="relative h-2 flex-1 overflow-hidden rounded-full bg-surface-elevated">
             <div
               class="h-full rounded-full bg-emerald-accent transition-all duration-500 ease-out"
               :style="{ width: `${(clampedDay / 90) * 100}%` }"
             />
-            <span
-              class="absolute inset-y-0 left-[31%] w-px bg-ink/25"
-              title="Hết GĐ 1 (Ngày 28)"
-            />
-            <span
-              class="absolute inset-y-0 left-[66%] w-px bg-ink/25"
-              title="Hết GĐ 2 (Ngày 60)"
-            />
+            <span class="absolute inset-y-0 left-[33%] w-px bg-ink/25" title="Hết GĐ 1 (Ngày 30)" />
+            <span class="absolute inset-y-0 left-[66%] w-px bg-ink/25" title="Hết GĐ 2 (Ngày 60)" />
           </div>
           <span class="whitespace-nowrap font-mono text-xs text-ink-muted tabular-nums">
             {{ dayLabel }}
@@ -181,12 +175,12 @@ const kpis = computed(() => [
 
     <!-- Main 2-column split -->
     <div class="grid grid-cols-1 items-stretch gap-5 xl:grid-cols-12">
-      <!-- Direction panel -->
-      <section class="flex flex-col rounded-xl border border-line bg-surface p-6 xl:col-span-7">
-        <div class="mb-5 flex items-center justify-between gap-3">
+      <!-- Direction + Top 3 -->
+      <section class="flex min-w-0 flex-col rounded-xl border border-line bg-surface p-4 sm:p-6 xl:col-span-7">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:mb-5">
           <div class="flex items-center gap-2.5">
-            <Target class="h-4 w-4 text-emerald-accent" />
-            <h3 class="font-display text-sm font-semibold text-ink">Định hướng 90 ngày</h3>
+            <Compass class="h-4 w-4 text-emerald-accent" />
+            <h3 class="font-display text-sm font-semibold text-ink">Định hướng chu kỳ</h3>
           </div>
           <button
             type="button"
@@ -203,15 +197,15 @@ const kpis = computed(() => [
           </button>
         </div>
 
-        <div class="flex flex-1 flex-col space-y-4">
+        <div class="space-y-4">
           <div>
             <label for="dir-north-star" class="mb-1.5 block text-xs font-medium text-ink-muted">
-              North Star · tuyên ngôn 90 ngày
+              Nguyên tắc & mục tiêu lớn chu kỳ này
             </label>
             <textarea
               id="dir-north-star"
               v-model="form.northStar"
-              rows="4"
+              rows="2"
               spellcheck="false"
               class="w-full resize-y rounded-lg border border-line bg-canvas-alt px-3.5 py-2.5 text-sm leading-relaxed text-ink focus:border-cyan-accent focus:outline-none"
               @blur="isDirty && handleSave()"
@@ -233,7 +227,7 @@ const kpis = computed(() => [
             </div>
             <div>
               <label for="dir-review" class="mb-1.5 block text-xs font-medium text-ink-muted">
-                Review kế tiếp
+                Rà soát kế tiếp
               </label>
               <input
                 id="dir-review"
@@ -245,47 +239,101 @@ const kpis = computed(() => [
             </div>
           </div>
 
-          <div class="mt-auto space-y-3 pt-4">
-            <p
-              class="flex items-center gap-2 text-xs"
-              :class="reviewDaysLeft < 0 ? 'text-amber-soft' : 'text-ink-muted'"
-            >
-              <Calendar class="h-3.5 w-3.5 shrink-0" />
-              <span>{{ reviewText }}</span>
-            </p>
+          <p
+            class="flex items-center gap-2 text-xs"
+            :class="reviewDaysLeft < 0 ? 'text-amber-soft' : 'text-ink-muted'"
+          >
+            <Calendar class="h-3.5 w-3.5 shrink-0" />
+            <span>{{ reviewText }}</span>
+          </p>
+        </div>
 
+        <!-- Top 3 priority tasks -->
+        <div class="mt-6 border-t border-line pt-5">
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <h4 class="font-display text-sm font-semibold text-ink">
+              Top 3 việc điểm cao nhất hôm nay
+            </h4>
             <button
               type="button"
-              class="flex w-full items-center justify-between gap-3 rounded-lg border border-dashed border-emerald-accent/45 bg-emerald-accent/5 px-4 py-3 text-left text-sm text-emerald-soft transition-colors hover:border-solid hover:bg-emerald-accent/10"
-              @click="handleNextTaskClick"
+              class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-cyan-soft hover:text-cyan-accent"
+              @click="activeTab = 'priorities'"
             >
-              <span v-if="nextTask" class="min-w-0 truncate">
-                <strong class="font-semibold">Nên làm tiếp:</strong>
-                {{ nextTask.title }}
-                <span class="ml-1.5 font-mono text-xs text-ink-muted">· P{{ nextTask.p }}</span>
-              </span>
-              <span v-else>
-                Tất cả công việc đã hoàn thành — mở Kế hoạch để rà soát hoặc thêm việc mới.
-              </span>
-              <ArrowUpRight class="h-4 w-4 shrink-0" />
+              <span>Mở bảng ưu tiên</span>
+              <ArrowUpRight class="h-3.5 w-3.5" />
             </button>
           </div>
+
+          <ul v-if="topThreeTasks.length" class="divide-y divide-line/60">
+            <li
+              v-for="(task, idx) in topThreeTasks"
+              :key="task.id"
+              class="flex items-center gap-3 py-2.5"
+            >
+              <span class="w-5 shrink-0 font-mono text-xs font-semibold text-ink-faint tabular-nums">
+                0{{ idx + 1 }}
+              </span>
+              <input
+                type="checkbox"
+                class="wr-check"
+                :style="{ '--check-accent': PRIORITIES[task.p].color }"
+                :checked="task.status === 'done'"
+                :aria-label="`Hoàn thành: ${task.title}`"
+                @change="toggleTaskDone(task.id)"
+              />
+              <button
+                type="button"
+                class="min-w-0 flex-1 text-left"
+                @click="jumpToTask(task.id)"
+              >
+                <p class="truncate text-sm font-medium text-ink transition-colors hover:text-cyan-soft">
+                  {{ task.title }}
+                </p>
+                <p class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-faint">
+                  <span class="font-mono font-medium" :style="{ color: PRIORITIES[task.p].color }">
+                    P{{ task.p }}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{{ TASK_CATEGORIES[task.category].label }}</span>
+                  <template v-if="task.dueDate">
+                    <span aria-hidden="true">·</span>
+                    <span
+                      class="font-mono tabular-nums"
+                      :class="isTaskOverdue(task) ? 'text-coral-soft' : ''"
+                    >
+                      Hạn {{ formatShortDate(task.dueDate) }}
+                    </span>
+                  </template>
+                </p>
+              </button>
+              <span class="shrink-0 font-mono text-xs font-semibold text-cyan-soft tabular-nums">
+                {{ computePriorityScore(task) }}/25
+              </span>
+            </li>
+          </ul>
+          <p v-else class="py-4 text-xs text-ink-faint">
+            Tất cả công việc đã hoàn thành — hãy mở bảng Ưu tiên hoặc rà soát lại mục tiêu tuần.
+          </p>
         </div>
       </section>
 
-      <!-- Risk gauge panel -->
+      <!-- Execution gauge -->
       <section class="xl:col-span-5">
-        <RiskGauge :score="riskScore" :band="riskBand" :parts="riskParts" />
+        <ExecutionGauge
+          :score="executionScore"
+          :band="executionBand"
+          :parts="executionParts"
+        />
       </section>
     </div>
 
     <!-- 4-column KPI strip -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
       <button
         v-for="kpi in kpis"
         :key="kpi.label"
         type="button"
-        class="group flex flex-col rounded-xl border border-line bg-surface p-5 text-left transition-colors hover:border-line-strong hover:bg-surface-elevated/70"
+        class="group flex min-w-0 flex-col rounded-xl border border-line bg-surface p-4 text-left transition-colors hover:border-line-strong hover:bg-surface-elevated/70 sm:p-5"
         @click="activeTab = kpi.tab"
       >
         <div class="flex items-center justify-between gap-2">
@@ -293,7 +341,7 @@ const kpis = computed(() => [
           <ArrowUpRight class="h-3.5 w-3.5 text-ink-faint transition-colors group-hover:text-ink-muted" />
         </div>
         <p class="mt-2.5 font-mono text-3xl font-bold leading-none text-ink tabular-nums">
-          {{ kpi.value }}<span class="text-sm font-medium text-ink-faint">{{ kpi.suffix }}</span>
+          {{ kpi.value }}<span class="text-xs font-medium text-ink-faint">{{ kpi.suffix }}</span>
         </p>
         <div class="mt-4 h-1 w-full overflow-hidden rounded-full bg-surface-elevated">
           <div
