@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-vue-next';
 import { usePriorityRoom } from '../composables/usePriorityRoom';
+import PWAInstallButton from './PWAInstallButton.vue';
 import type { TabId } from '../types';
 
 defineProps<{
@@ -112,7 +113,7 @@ onBeforeUnmount(() => {
   </Transition>
 
   <aside
-    class="fixed inset-y-0 left-0 z-50 flex h-[100dvh] w-[min(264px,85vw)] shrink-0 flex-col overflow-y-auto border-r border-line bg-canvas-alt transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:w-[256px] lg:translate-x-0"
+    class="fixed inset-y-0 left-0 z-50 flex h-[100dvh] w-[min(264px,85vw)] shrink-0 flex-col overflow-y-auto border-r border-line bg-canvas-alt pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:w-[256px] lg:translate-x-0"
     :class="mobileOpen ? 'translate-x-0' : '-translate-x-full'"
     aria-label="Điều hướng chính"
   >
@@ -276,6 +277,9 @@ onBeforeUnmount(() => {
         Đăng nhập để lưu và đồng bộ dữ liệu trên nhiều thiết bị.
       </p>
     </div>
+
+    <!-- PWA Install -->
+    <PWAInstallButton />
 
     <!-- Data management -->
     <div class="space-y-2 border-t border-line px-4 py-4">

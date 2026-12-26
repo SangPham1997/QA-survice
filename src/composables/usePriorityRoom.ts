@@ -3,6 +3,7 @@ import type { User } from '@supabase/supabase-js';
 import {
   isSupabaseConfigured,
   logOut,
+  missingSupabaseVars,
   signInWithGoogle,
   supabase,
 } from '../lib/supabase';
@@ -140,6 +141,29 @@ function persistLocalOnly() {
   }
 }
 
+function formatSupabaseError(error: unknown, fallback: string): string {
+  const errObj =
+    error && typeof error === 'object'
+      ? (error as { code?: unknown; message?: unknown })
+      : {};
+  const code = typeof errObj.code === 'string' ? errObj.code : '';
+  const rawMsg = typeof errObj.message === 'string' ? errObj.message : '';
+
+  if (code === 'PGRST205' || code === '42P01') {
+    return 'Chưa có bảng dữ liệu trên Supabase. Hãy chạy supabase/schema.sql trong SQL Editor.';
+  }
+  if (code === '22P02' || /invalid input syntax for type integer/i.test(rawMsg)) {
+    return 'Bảng Supabase đang dùng schema cũ (kiểu integer). Hãy xoá bảng cũ rồi chạy lại supabase/schema.sql mới.';
+  }
+  if (code === '42501') {
+    return 'Thiếu quyền truy cập bảng Supabase (RLS/GRANT). Hãy chạy lại supabase/schema.sql.';
+  }
+  if (code) {
+    return `${fallback} (${code})`;
+  }
+  return fallback;
+}
+
 async function pushCloudState(): Promise<boolean> {
   if (!currentUser.value || isHydratingCloud || !supabase) return false;
   syncBusy.value = true;
@@ -151,10 +175,10 @@ async function pushCloudState(): Promise<boolean> {
     return true;
   } catch (error: unknown) {
     console.error('Supabase save failed:', error);
-    const message =
-      error instanceof Error && error.message
-        ? 'Chưa lưu được thay đổi lên Supabase. Vui lòng thử lại.'
-        : 'Chưa đồng bộ được dữ liệu.';
+    const message = formatSupabaseError(
+      error,
+      'Chưa lưu được thay đổi lên Supabase. Vui lòng thử lại.',
+    );
     syncError.value = message;
     saveStamp.value = 'Chưa đồng bộ được';
     return false;
@@ -204,8 +228,10 @@ async function loadCloudWorkspace(userId: string) {
   } catch (error: unknown) {
     console.error('Supabase load failed:', error);
     hasCloudLoaded = false;
-    const message =
-      'Không thể tải dữ liệu từ Supabase. Hãy kiểm tra đã chạy supabase/schema.sql chưa.';
+    const message = formatSupabaseError(
+      error,
+      'Không thể tải dữ liệu từ Supabase. Hãy kiểm tra đã chạy supabase/schema.sql chưa.',
+    );
     syncError.value = message;
     saveStamp.value = 'Chưa đồng bộ được';
     pushToast(message, 'err');
@@ -228,7 +254,7 @@ async function handleGoogleSignIn() {
   if (authBusy.value) return;
   if (!isSupabaseConfigured) {
     pushToast(
-      'Chưa cấu hình VITE_SUPABASE_URL và VITE_SUPABASE_ANON_KEY trong biến môi trường.',
+      `Thiếu biến môi trường khi build: ${missingSupabaseVars.join(', ')}. Hãy bật Scope "Builds" trên Netlify rồi Clear cache & deploy lại.`,
       'warn',
     );
     return;

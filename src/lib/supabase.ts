@@ -3,7 +3,12 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+export const missingSupabaseVars = [
+  ...(!supabaseUrl ? ['VITE_SUPABASE_URL'] : []),
+  ...(!supabaseAnonKey ? ['VITE_SUPABASE_ANON_KEY'] : []),
+];
+
+export const isSupabaseConfigured = missingSupabaseVars.length === 0;
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
@@ -18,7 +23,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 export async function signInWithGoogle() {
   if (!supabase) {
     throw new Error(
-      'Chưa cấu hình VITE_SUPABASE_URL và VITE_SUPABASE_ANON_KEY trong biến môi trường.',
+      `Thiếu biến môi trường khi build: ${missingSupabaseVars.join(', ')}. Hãy kiểm tra Netlify (Scope: Builds) và Trigger deploy lại.`,
     );
   }
   const { error } = await supabase.auth.signInWithOAuth({

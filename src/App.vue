@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Menu, Plus } from 'lucide-vue-next';
+import { Menu, Plus, WifiOff } from 'lucide-vue-next';
 import SidebarNav from './components/SidebarNav.vue';
 import AppDrawer from './components/AppDrawer.vue';
 import ToastHost from './components/ToastHost.vue';
@@ -10,9 +10,11 @@ import WorkLogView from './views/WorkLogView.vue';
 import GoalsView from './views/GoalsView.vue';
 import AdvisorView from './views/AdvisorView.vue';
 import { usePriorityRoom } from './composables/usePriorityRoom';
+import { usePWAInstall } from './composables/usePWAInstall';
 import type { TabId } from './types';
 
 const { activeTab, openTaskDrawer, openGoalDrawer } = usePriorityRoom();
+const { isOnline } = usePWAInstall();
 const mobileNavOpen = ref(false);
 
 const pageMeta: Record<
@@ -62,7 +64,7 @@ function handlePrimaryCta() {
     <SidebarNav :mobile-open="mobileNavOpen" @close="mobileNavOpen = false" />
 
     <div class="flex min-w-0 flex-1 flex-col">
-      <header class="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas/90 px-3.5 backdrop-blur-md sm:h-16 sm:gap-4 sm:px-6 lg:px-8">
+      <header class="sticky top-0 z-30 flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-line bg-canvas/90 px-3.5 pt-[env(safe-area-inset-top)] backdrop-blur-md sm:min-h-16 sm:gap-4 sm:px-6 lg:px-8">
         <div class="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <button
             type="button"
@@ -94,7 +96,16 @@ function handlePrimaryCta() {
         </button>
       </header>
 
-      <main class="mx-auto w-full min-w-0 max-w-[1380px] flex-1 px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
+      <div
+        v-if="!isOnline"
+        class="flex items-center justify-center gap-2 border-b border-amber-accent/35 bg-amber-accent/10 px-4 py-1.5 text-xs font-medium text-amber-soft"
+        role="status"
+      >
+        <WifiOff class="h-3.5 w-3.5 shrink-0" />
+        <span>Đang ngoại tuyến — thay đổi được lưu tạm trên thiết bị.</span>
+      </div>
+
+      <main class="mx-auto w-full min-w-0 max-w-[1380px] flex-1 px-3.5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:px-8">
         <Transition name="fade" mode="out-in">
           <OverviewView v-if="activeTab === 'overview'" key="overview" />
           <PrioritiesView v-else-if="activeTab === 'priorities'" key="priorities" />

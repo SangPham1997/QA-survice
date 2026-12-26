@@ -118,3 +118,15 @@ CREATE POLICY "weekly_reviews_owner_all" ON public.weekly_reviews
   FOR ALL TO authenticated
   USING ((select auth.uid()) = user_id)
   WITH CHECK ((select auth.uid()) = user_id);
+
+-- Đảm bảo role authenticated có quyền thao tác (vẫn bị lọc chặt bởi RLS phía trên)
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.workspaces,
+  public.tasks,
+  public.work_logs,
+  public.goals,
+  public.goal_milestones,
+  public.weekly_reviews
+TO authenticated;
+
